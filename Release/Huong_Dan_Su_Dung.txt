@@ -1,0 +1,36 @@
+====================================================================
+HUONG DAN CAI DAT VA SU DUNG — DO AN TO MAU DO THI GIAO HANG TP.HCM
+====================================================================
+
+1. YEU CAU HE THONG
+   - Windows 10 / 11
+   - Python 3.10 tro len (khi cai Python bat buoc tick "Add Python to PATH")
+   - Ket noi Internet cho lan cai dat thu vien dau tien
+
+2. CAC BUOC CHAY CHUONG TRINH
+   - Buoc 1 (chi chay 1 lan duy nhat):
+     Click dup vao file: Release\1_Cai_Dat_Moi_Truong.bat
+     Doi he thong tu tao moi truong ao (.venv) va cai cac thu vien.
+
+   - Buoc 2 (khoi dong ung dung Web giao dien Apple Bento 1 man hinh):
+     Click dup vao file: Release\2_Chay_Chuong_Trinh.bat
+     Trinh duyet se tu dong mo tai dia chi http://127.0.0.1:8501
+
+3. CAU HINH GOOGLE MAPS PLATFORM (PHUONG AN B)
+   De hien thi ban do Google Maps truc tuyen va tinh tuyen duong pho TP.HCM:
+   - Tren Google Cloud Console, bat 2 API:
+       (1) Maps JavaScript API
+       (2) Routes API
+   - Cach 1: Sao chep file Source\.env.example thanh Source\.env va dien:
+       GOOGLE_MAPS_API_KEY=<API_KEY_CUA_BAN>
+   - Cach 2: Bam nut Menu o le trai giao dien -> muc "Google Maps API"
+     va dan truc tiep API Key vao o mat khau.
+
+   * Luu y che do du phong (Offline / chua co Key):
+     Neu chua nhap API Key hoac phong bao ve mat Wi-Fi, giao dien van hoat dong
+     muot 100% (khong phu thuoc CDN ngoai), tu dong chuyen sang khoang cach
+     Haversine x 1.3 va ban do Vector TP.HCM du phong.
+
+4. CHAY BO KIEM THU TU DONG (PYTEST)
+   Mo Terminal tai thu muc Source\ va chay:
+     .\.venv\Scripts\pytest.exe -v

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phân bổ Shipper TP.HCM — Tô màu Đồ thị</title>
+  <link rel="stylesheet" href="/styles.css?v=2" />
+</head>
+<body>
+  <!-- ==================== FULL SINGLE-SCREEN SHELL (100vh) ==================== -->
+  <div class="app-shell">
+
+    <!-- ==================== LEFT MARGIN RAIL (1 Single Menu Button) ==================== -->
+    <div class="left-rail">
+      <div class="rail-top">
+        <button id="openMenuBtn" type="button" class="icon-btn menu-btn" title="Mở Menu chứa 4 Tab & Cấu hình" aria-label="Mở menu">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+        <span class="rail-label">Menu</span>
+      </div>
+
+      <div class="rail-dots" aria-hidden="true">
+        <span data-dot="tab1" class="rail-dot active"></span>
+        <span data-dot="tab2" class="rail-dot"></span>
+        <span data-dot="tab3" class="rail-dot"></span>
+        <span data-dot="tab4" class="rail-dot"></span>
+      </div>
+
+      <div class="rail-bottom">
+        <button id="themeToggleBtn" type="button" class="icon-btn small" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng Tối">
+          <svg id="themeIconSun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <div class="wp-badge" title="Welsh-Powell + Greedy">WP</div>
+      </div>
+    </div>
+
+    <!-- ==================== MAIN SINGLE-SCREEN WORKSPACE ==================== -->
+    <main class="main-area">
+
+      <!-- 1. Compact Apple Top Header -->
+      <header class="top-header">
+        <div class="header-left">
+          <h1 id="heroTitle" class="hero-title">Phân bổ Shipper TP.HCM</h1>
+          <span id="eyebrowTabLabel" class="eyebrow-tag">01 · Đồ thị &amp; Lịch trình</span>
+          <span id="validBadge" class="status-pill">
+            <span class="status-dot ok"></span>
+            Hợp lệ 100%
+          </span>
+          <span id="loadingPill" class="loading-pill hidden">Đang tính toán…</span>
+        </div>
+
+        <div class="header-right">
+          <div class="segmented-group" role="group" aria-label="Tốc độ giao thông TP.HCM">
+            <button type="button" data-speed="15" class="speed-preset seg-btn">15 km/h</button>
+            <button type="button" data-speed="25" class="speed-preset seg-btn active">25 km/h</button>
+            <button type="button" data-speed="35" class="speed-preset seg-btn">35 km/h</button>
+          </div>
+          <button id="openMenuPillBtn" type="button" class="pill-btn">Tùy chỉnh</button>
+        </div>
+      </header>
+
+      <!-- 2. Compact 4-KPI Apple Bento Strip -->
+      <section class="kpi-strip">
+        <div class="apple-card kpi-card">
+          <div class="kpi-meta">
+            <div class="kpi-label">Đơn hàng |V|</div>
+            <div id="kpiOrdersSub" class="kpi-sub">Mẫu chuẩn TP.HCM</div>
+          </div>
+          <div id="kpiOrders" class="kpi-value">12</div>
+        </div>
+        <div class="apple-card kpi-card">
+          <div class="kpi-meta">
+            <div class="kpi-label">Cạnh xung đột |E|</div>
+            <div id="kpiEdgesSub" class="kpi-sub">Mật độ 0%</div>
+          </div>
+          <div id="kpiEdges" class="kpi-value">0</div>
+        </div>
+        <div class="apple-card kpi-card">
+          <div class="kpi-meta">
+            <div class="kpi-label">Shipper tối thiểu</div>
+            <div id="kpiShippersSub" class="kpi-sub accent-ok">Clique: —</div>
+          </div>
+          <div id="kpiShippers" class="kpi-value accent-primary">0</div>
+        </div>
+        <div class="apple-card kpi-card">
+          <div class="kpi-meta">
+            <div class="kpi-label">Thời gian xử lý</div>
+            <div id="routeSourceBadge" class="kpi-sub">Haversine × 1.3</div>
+          </div>
+          <div id="kpiTime" class="kpi-value sm">0.00 ms</div>
+        </div>
+      </section>
+
+      <!-- 3. Active View Container (fills exact remaining height of 100vh) -->
+      <div class="view-container">
+
+        <!-- ==================== TAB 1: 3-PANE SINGLE-SCREEN BENTO ==================== -->
+        <section id="tab1" class="tab-panel tab1-layout">
+          <div id="pyvisGuardBanner" class="guard-banner hidden">
+            <b>Chế độ đồ thị con (N &gt; 60):</b> Đang hiển thị <b>Top 40 đỉnh bậc xung đột cao nhất</b> để giữ tốc độ mượt; lịch trình vẫn chứa đầy đủ tất cả đơn hàng.
+          </div>
+
+          <div class="tab1-grid">
+            <!-- Left 7 cols: Full-height Conflict Graph -->
+            <div class="apple-card panel-col graph-col">
+              <div class="card-header">
+                <div class="card-title-wrap">
+                  <div class="card-title">Đồ thị Xung đột G = (V, E)</div>
+                  <div class="card-sub">Kéo thả đỉnh · Di chuột xem bậc đỉnh &amp; các cạnh xung đột</div>
+                </div>
+                <div class="btn-row">
+                  <button id="stepReplayBtn" type="button" class="pill-btn primary">▶ Từng bước</button>
+                  <button id="resetLayoutBtn" type="button" class="pill-btn">Đặt lại</button>
+                </div>
+              </div>
+              <div id="graphContainer" class="canvas-wrap">
+                <canvas id="graphCanvas" class="full-canvas grab"></canvas>
+                <div id="graphTooltip" class="floating-tooltip hidden"></div>
+                <div id="stepStatusPill" class="step-pill hidden"></div>
+              </div>
+            </div>
+
+            <!-- Right 5 cols: Shipper Schedule (top) + Degree Table (bottom) -->
+            <div class="right-stack">
+              <div class="apple-card panel-col half-card">
+                <div class="card-header">
+                  <div class="card-title">Lịch trình Shipper</div>
+                  <button id="exportExcelBtn" type="button" class="pill-btn">Xuất Excel ⬇</button>
+                </div>
+                <div id="scheduleAccordion" class="scroll-body schedule-list"></div>
+              </div>
+
+              <div class="apple-card panel-col half-card">
+                <div class="card-header">
+                  <div class="card-title">Thứ tự duyệt &amp; Bậc đỉnh</div>
+                  <span id="kpiAlgoSub" class="card-sub">Welsh-Powell</span>
+                </div>
+                <div class="scroll-body">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Mã</th>
+                        <th>Khung giờ</th>
+                        <th class="num">Bậc</th>
+                        <th class="center">SP</th>
+                      </tr>
+                    </thead>
+                    <tbody id="visitOrderTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: LIVE MAP TP.HCM (GOOGLE MAPS + FALLBACK) ==================== -->
+        <section id="tab2" class="tab-panel tab2-layout hidden">
+          <div class="apple-card panel-col map-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <div class="card-title">Bản đồ Trực tuyến TP.HCM</div>
+                <div id="mapSubtitle" class="card-sub">Click trực tiếp lên bản đồ để tự động điền tọa độ thêm đơn</div>
+              </div>
+              <div class="btn-row">
+                <select id="mapShipperFilter" class="pill-select"></select>
+                <select id="mapStyleSelect" class="pill-select">
+                  <option value="apple">Apple Sáng</option>
+                  <option value="roadmap">Google Chuẩn</option>
+                  <option value="hybrid">Vệ tinh</option>
+                </select>
+                <label class="pill-check">
+                  <input id="mapCurvedRouteCheck" type="checkbox" checked />
+                  <span>Tuyến phố</span>
+                </label>
+                <a id="openGmapsDirLink" href="https://www.google.com/maps" target="_blank" rel="noopener" class="pill-btn link-btn">
+                  Google Maps ↗
+                </a>
+              </div>
+            </div>
+            <div id="mapContainer" class="canvas-wrap">
+              <!-- Real Google Maps JS API mounts here when API key is available -->
+              <div id="googleMapDiv" class="full-canvas hidden"></div>
+              <!-- Offline / No-Key crisp HCMC Vector Map Canvas -->
+              <canvas id="mapCanvas" class="full-canvas crosshair"></canvas>
+              <div id="mapTooltip" class="floating-tooltip hidden"></div>
+              <div id="mapAuthBanner" class="map-banner hidden"></div>
+            </div>
+          </div>
+
+          <!-- Single-row Quick-Add Bar -->
+          <div class="apple-card quick-add-bar">
+            <input id="clickedCoordInput" type="text" class="pill-input mono coord-in" placeholder="Click bản đồ hoặc nhập lat, lon" title="Tọa độ vĩ độ, kinh độ TP.HCM" />
+            <input id="addOrderAddr" type="text" class="pill-input flex-1" placeholder="Địa chỉ mới (VD: Vincom Đồng Khởi, Q1)" />
+            <input id="addOrderStart" type="text" class="pill-input mono time-in" value="08:45" title="Giờ bắt đầu" />
+            <span class="muted">–</span>
+            <input id="addOrderEnd" type="text" class="pill-input mono time-in" value="09:15" title="Giờ kết thúc" />
+            <button id="addOrderMapBtn" type="button" class="pill-btn primary">+ Thêm đơn</button>
+            <span id="addOrderMsg" class="inline-msg hidden"></span>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: DATA EDITOR ==================== -->
+        <section id="tab3" class="tab-panel tab3-layout hidden">
+          <div class="apple-card panel-col full-card">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <div class="card-title">Quản lý &amp; Chỉnh sửa Danh sách Đơn hàng</div>
+                <div class="card-sub">Định dạng giờ HH:MM · Tự động kiểm tra trùng mã, ngược giờ &amp; tọa độ</div>
+              </div>
+              <div class="btn-row">
+                <button id="editorAddRowBtn" type="button" class="pill-btn">+ Thêm dòng</button>
+                <button id="editorSaveCsvBtn" type="button" class="pill-btn">Lưu CSV mẫu</button>
+                <button id="editorResetBtn" type="button" class="pill-btn">Khôi phục 12 đơn</button>
+                <button id="editorApplyBtn" type="button" class="pill-btn primary">Áp dụng &amp; Tô màu</button>
+              </div>
+            </div>
+            <div id="editorErrorBox" class="error-box hidden"></div>
+            <div class="scroll-body">
+              <table class="data-table editor-table">
+                <thead>
+                  <tr>
+                    <th style="width:92px">Mã đơn</th>
+                    <th>Địa chỉ TP.HCM</th>
+                    <th style="width:92px">Bắt đầu</th>
+                    <th style="width:92px">Kết thúc</th>
+                    <th style="width:112px">Lat</th>
+                    <th style="width:112px">Lon</th>
+                    <th style="width:48px" class="center">Xóa</th>
+                  </tr>
+                </thead>
+                <tbody id="dataEditorBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: BENCHMARK 2x2 SINGLE-SCREEN BENTO ==================== -->
+        <section id="tab4" class="tab-panel tab4-grid hidden">
+          <div class="apple-card panel-col">
+            <div class="card-header">
+              <div class="card-title">Biểu đồ 1 · So sánh Thuật toán</div>
+              <span class="card-sub">Greedy TB vs Welsh-Powell vs DSATUR</span>
+            </div>
+            <div id="algoChartContainer" class="canvas-wrap">
+              <canvas id="algoChartCanvas" class="full-canvas"></canvas>
+              <div id="algoChartTooltip" class="floating-tooltip hidden"></div>
+            </div>
+          </div>
+
+          <div class="apple-card panel-col">
+            <div class="card-header">
+              <div class="card-title">Biểu đồ 2 · Giao thông TP.HCM</div>
+              <span class="card-sub">15 · 25 · 35 km/h</span>
+            </div>
+            <div id="trafficChartContainer" class="canvas-wrap">
+              <canvas id="trafficChartCanvas" class="full-canvas"></canvas>
+              <div id="trafficChartTooltip" class="floating-tooltip hidden"></div>
+            </div>
+          </div>
+
+          <div class="apple-card panel-col">
+            <div class="card-header">
+              <div class="card-title">Bảng 4.1 · Đối chiếu Thuật toán</div>
+              <div class="btn-row">
+                <button id="runScaleBenchBtn" type="button" class="pill-btn primary">Thực nghiệm 5 mốc</button>
+                <button id="exportBenchCsvBtn" type="button" class="pill-btn">CSV ⬇</button>
+              </div>
+            </div>
+            <div class="scroll-body">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Thuật toán</th>
+                    <th class="num">Shipper</th>
+                    <th class="num">ms</th>
+                    <th class="num">Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody id="benchAlgoTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="apple-card panel-col">
+            <div class="card-header">
+              <div class="card-title">Bảng 4.2 · Kịch bản Tốc độ TP.HCM</div>
+            </div>
+            <div class="scroll-body">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kịch bản</th>
+                    <th class="num">Cạnh |E|</th>
+                    <th class="num">WP SP</th>
+                    <th class="num">DSATUR</th>
+                  </tr>
+                </thead>
+                <tbody id="benchTrafficTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== BACKDROP & APPLE SLIDE-OVER MENU DRAWER ==================== -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+
+  <aside id="menuDrawer" class="apple-drawer" aria-label="Menu điều hướng và cấu hình">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-title">Tô màu Đồ thị TP.HCM</div>
+        <div class="drawer-sub">Điều hướng &amp; Tham số</div>
+      </div>
+      <button id="closeMenuBtn" type="button" class="icon-btn small" aria-label="Đóng menu">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body scroll-body">
+      <!-- 4 Vertical Tabs inside Left Menu -->
+      <section class="drawer-sec">
+        <div class="sec-label">Màn hình</div>
+        <button type="button" data-tab="tab1" class="tab-btn nav-item active">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5 10.5 15.5M15.5 7.5 13.5 15.5M9 6h6"/></svg>
+          <div>
+            <div class="nav-title">1. Đồ thị &amp; Lịch trình</div>
+            <div class="nav-desc">Từng bước Welsh-Powell · Xuất Excel</div>
+          </div>
+        </button>
+        <button type="button" data-tab="tab2" class="tab-btn nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <div>
+            <div class="nav-title">2. Live Map TP.HCM</div>
+            <div class="nav-desc">Google Maps · Routes · Click thêm đơn</div>
+          </div>
+        </button>
+        <button type="button" data-tab="tab3" class="tab-btn nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+          <div>
+            <div class="nav-title">3. Quản lý Dữ liệu</div>
+            <div class="nav-desc">Chỉnh sửa CSV · Kiểm tra biên</div>
+          </div>
+        </button>
+        <button type="button" data-tab="tab4" class="tab-btn nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+          <div>
+            <div class="nav-title">4. Thực nghiệm &amp; So sánh</div>
+            <div class="nav-desc">Biểu đồ thuật toán &amp; kẹt xe TP.HCM</div>
+          </div>
+        </button>
+      </section>
+
+      <!-- Google Maps Platform Config (Phương án B) -->
+      <section class="drawer-sec">
+        <div class="sec-label">Google Maps API (Phương án B)</div>
+        <div class="setting-box">
+          <input id="googleApiKeyInput" type="password" class="full-input" placeholder="Dán GOOGLE_MAPS_API_KEY hoặc dùng .env" />
+          <div id="apiKeyStatus" class="hint-text">Chưa nhập Key — dùng dự phòng Haversine &amp; Bản đồ vector</div>
+          <label class="check-row">
+            <input id="useGoogleCheck" type="checkbox" checked />
+            <span>Dùng Google Routes API (N ≤ 25)</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Data Source -->
+      <section class="drawer-sec">
+        <div class="sec-label">Nguồn dữ liệu</div>
+        <div class="setting-box">
+          <label class="radio-row"><input type="radio" name="dataSource" value="sample12" checked /><span>Mẫu chuẩn TP.HCM (12 đơn)</span></label>
+          <label class="radio-row"><input type="radio" name="dataSource" value="large100" /><span>Tập thực nghiệm chuẩn (100 đơn)</span></label>
+          <label class="radio-row"><input type="radio" name="dataSource" value="random" /><span>Sinh ngẫu nhiên cụm TP.HCM</span></label>
+          <label class="radio-row"><input type="radio" name="dataSource" value="upload" /><span>Tải file CSV / Excel (.xlsx)</span></label>
+
+          <div id="randomConfigBox" class="sub-box hidden">
+            <div class="range-head"><span>Số đơn (N)</span><b id="randNVal" class="mono">40 đơn</b></div>
+            <input id="randNSlider" type="range" min="10" max="500" step="10" value="40" />
+            <label class="check-row"><input id="randPeakCheck" type="checkbox" checked /><span>Giờ cao điểm (75% tập trung)</span></label>
+            <div class="inline-row">
+              <span>Seed</span>
+              <input id="randSeedInput" type="number" value="42" min="1" max="99999" class="seed-input mono" />
+              <button id="regenRandomBtn" type="button" class="pill-btn ml-auto">Sinh mới</button>
+            </div>
+          </div>
+
+          <div id="uploadConfigBox" class="sub-box hidden">
+            <input id="uploadFileInput" type="file" accept=".csv,.xlsx,.xls" class="file-input" />
+            <div id="uploadStatusMsg" class="hint-text">Hỗ trợ .csv / .xlsx gồm 6 cột chuẩn</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Traffic & Algorithm -->
+      <section class="drawer-sec">
+        <div class="sec-label">Mô phỏng &amp; Thuật toán</div>
+        <div class="setting-box">
+          <div class="range-head"><span>Tốc độ xe máy</span><b id="speedReadout" class="mono accent-primary">25 km/h</b></div>
+          <input id="speedSlider" type="range" min="15" max="45" step="1" value="25" />
+
+          <div class="range-head sep"><span>Thời gian bàn giao</span><b id="serviceReadout" class="mono">5 phút</b></div>
+          <input id="serviceSlider" type="range" min="0" max="20" step="1" value="5" />
+
+          <div class="sep">
+            <label for="algoSelect" class="hint-text">Thuật toán tô màu</label>
+            <select id="algoSelect" class="full-select">
+              <option value="welsh_powell" selected>Welsh-Powell + Greedy (Largest-First)</option>
+              <option value="dsatur">DSATUR (Bậc bão hòa lớn nhất)</option>
+              <option value="greedy_raw">Greedy thuần (Thứ tự gốc)</option>
+            </select>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="drawer-footer">
+      <button id="runColoringBtn" type="button" class="pill-btn primary full-w">Chạy Tô Màu &amp; Đóng Menu</button>
+    </div>
+  </aside>
+
+  <!-- ==================== SCALE BENCHMARK MODAL (5 MỐC 12-500 ĐƠN) ==================== -->
+  <div id="scaleModalBackdrop" class="modal-backdrop hidden">
+    <div class="apple-card modal-box" role="dialog" aria-modal="true" aria-labelledby="scaleModalTitle">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div id="scaleModalTitle" class="card-title">Thực nghiệm 5 Mốc Quy mô (12 · 50 · 100 · 300 · 500 đơn)</div>
+          <div id="scaleModalSub" class="card-sub">Số liệu tái lập (seed = 42) cho Chương 4 Báo cáo</div>
+        </div>
+        <div class="btn-row">
+          <button id="exportScaleCsvBtn" type="button" class="pill-btn primary">Tải CSV Báo cáo ⬇</button>
+          <button id="closeScaleModalBtn" type="button" class="icon-btn small" aria-label="Đóng">×</button>
+        </div>
+      </div>
+      <div class="scroll-body">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="num">Quy mô |V|</th>
+              <th class="num">Cạnh |E|</th>
+              <th class="num">Greedy TB</th>
+              <th class="num">WP Shipper</th>
+              <th class="num">DSATUR</th>
+              <th class="num">WP (ms)</th>
+              <th class="num">Tiết kiệm</th>
+            </tr>
+          </thead>
+          <tbody id="scaleModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Apple Toast -->
+  <div id="globalToast" class="global-toast hidden" role="status"></div>
+
+  <script type="module" src="/js/main.js?v=3"></script>
+</body>
+</html>

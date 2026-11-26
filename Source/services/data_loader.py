@@ -1,0 +1,160 @@
+"""Đọc/ghi dữ liệu đơn hàng CSV/Excel và xuất lịch trình Shipper ra file .xlsx."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import BinaryIO
+
+import pandas as pd
+
+from config import DEFAULT_SERVICE_MIN
+from core.models import Order, min_to_time_str, time_str_to_min
+
+REQUIRED_COLUMNS = ["id", "address", "start_time", "end_time", "lat", "lon"]
+
+
+def _parse_time_cell(value: object) -> float:
+    if isinstance(value, (int, float)) and not pd.isna(value):
+        # Hỗ trợ trường hợp người dùng upload file số giờ thập phân (vd 8.5) hoặc phút
+        num = float(value)
+        return num * 60.0 if num <= 24.0 else num
+    text = str(value).strip()
+    if len(text) == 8 and text.count(":") == 2:
+        text = text[:5]
+    return time_str_to_min(text)
+
+
+def dataframe_to_orders(
+    df: pd.DataFrame,
+    default_service_min: float = DEFAULT_SERVICE_MIN,
+) -> list[Order]:
+    """Chuyển đổi DataFrame sang danh sách Order (chuẩn hóa cột và định dạng giờ)."""
+    clean_df = df.copy()
+    clean_df.columns = [str(c).strip().lower() for c in clean_df.columns]
+    missing = [col for col in REQUIRED_COLUMNS if col not in clean_df.columns]
+    if missing:
+        raise ValueError(f"Thiếu cột bắt buộc: {', '.join(missing)}")
+
+    orders: list[Order] = []
+    for _, row in clean_df.dropna(how="all").iterrows():
+        svc = (
+            float(row["service_time_min"])
+            if "service_time_min" in clean_df.columns and not pd.isna(row["service_time_min"])
+            else default_service_min
+        )
+        orders.append(
+            Order(
+                id=str(row["id"]).strip(),
+                address=str(row["address"]).strip(),
+                start_min=_parse_time_cell(row["start_time"]),
+                end_min=_parse_time_cell(row["end_time"]),
+                lat=float(row["lat"]),
+                lon=float(row["lon"]),
+                service_time_min=svc,
+            )
+        )
+    return orders
+
+
+def orders_to_dataframe(orders: list[Order]) -> pd.DataFrame:
+    """Chuyển danh sách Order sang DataFrame chuẩn 6 cột để hiển thị trên st.data_editor."""
+    return pd.DataFrame(
+        [
+            {
+                "id": o.id,
+                "address": o.address,
+                "start_time": min_to_time_str(o.start_min),
+                "end_time": min_to_time_str(o.end_min),
+                "lat": round(o.lat, 5),
+                "lon": round(o.lon, 5),
+            }
+            for o in orders
+        ],
+        columns=REQUIRED_COLUMNS,
+    )
+
+
+def load_orders_from_csv(file_or_path: str | Path | BinaryIO) -> list[Order]:
+    df = pd.read_csv(file_or_path, encoding="utf-8-sig")
+    return dataframe_to_orders(df)
+
+
+def load_orders_from_excel(file_or_path: str | Path | BinaryIO) -> list[Order]:
+    df = pd.read_excel(file_or_path, engine="openpyxl")
+    return dataframe_to_orders(df)
+
+
+def save_orders_to_csv(orders: list[Order], path: str | Path) -> None:
+    df = orders_to_dataframe(orders)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False, encoding="utf-8-sig")
+
+
+def export_schedule_to_excel(
+    orders: list[Order],
+    colors: dict[int, int],
+    dist_matrix_km: list[list[float]] | None = None,
+    avg_speed_kmh: float = 25.0,
+    service_time_min: float = DEFAULT_SERVICE_MIN,
+) -> bytes:
+    """Xuất lịch trình phân công Shipper thành file Excel (.xlsx) 2 sheet trong bộ nhớ RAM."""
+    groups: dict[int, list[tuple[int, Order]]] = {}
+    for idx, order in enumerate(orders):
+        shipper = colors.get(idx, 1)
+        groups.setdefault(shipper, []).append((idx, order))
+
+    detail_rows: list[dict] = []
+    summary_rows: list[dict] = []
+
+    for shipper_id in sorted(groups.keys()):
+        shift = sorted(groups[shipper_id], key=lambda pair: (pair[1].start_min, pair[1].id))
+        total_km = 0.0
+        for step, (idx, order) in enumerate(shift, start=1):
+            leg_km = 0.0
+            travel_min = 0.0
+            if step > 1 and dist_matrix_km is not None:
+                prev_idx = shift[step - 2][0]
+                leg_km = dist_matrix_km[prev_idx][idx]
+                travel_min = (leg_km / avg_speed_kmh) * 60.0 if avg_speed_kmh > 0 else 0.0
+                total_km += leg_km
+
+            detail_rows.append(
+                {
+                    "Shipper": f"Shipper {shipper_id}",
+                    "Chặng": step,
+                    "Mã đơn": order.id,
+                    "Địa chỉ giao hàng": order.address,
+                    "Bắt đầu": min_to_time_str(order.start_min),
+                    "Kết thúc": min_to_time_str(order.end_min),
+                    "Quãng đường tới điểm (km)": round(leg_km, 2),
+                    "Thời gian chạy ước tính (phút)": round(travel_min, 1),
+                    "Bàn giao tại chỗ (phút)": round(service_time_min, 1),
+                    "Vĩ độ (Lat)": round(order.lat, 5),
+                    "Kinh độ (Lon)": round(order.lon, 5),
+                }
+            )
+
+        summary_rows.append(
+            {
+                "Shipper": f"Shipper {shipper_id}",
+                "Số đơn phụ trách": len(shift),
+                "Giờ bắt đầu ca": min_to_time_str(shift[0][1].start_min),
+                "Giờ kết thúc ca": min_to_time_str(shift[-1][1].end_min),
+                "Tổng quãng đường di chuyển (km)": round(total_km, 2),
+            }
+        )
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        pd.DataFrame(detail_rows).to_excel(writer, sheet_name="Lich_Trinh_Chi_Tiet", index=False)
+        pd.DataFrame(summary_rows).to_excel(writer, sheet_name="Tong_Hop_Shipper", index=False)
+
+        for sheet in writer.sheets.values():
+            for column_cells in sheet.columns:
+                max_len = max(len(str(cell.value or "")) for cell in column_cells)
+                col_letter = column_cells[0].column_letter
+                sheet.column_dimensions[col_letter].width = min(max_len + 4, 42)
+
+    buffer.seek(0)
+    return buffer.getvalue()
