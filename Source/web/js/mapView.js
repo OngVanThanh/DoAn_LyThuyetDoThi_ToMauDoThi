@@ -78,6 +78,7 @@ export function createMapView(state, onSelectCoord) {
   let routesData = [];
   let hoveredOrderIdx = -1;
   let clickedLatLon = null;
+  let refreshSeq = 0;
 
   // Google Maps live objects
   let gmap = null;
@@ -333,21 +334,25 @@ export function createMapView(state, onSelectCoord) {
 
   async function refresh() {
     if (!state.result) return;
+    const mySeq = ++refreshSeq;
     syncFilterOptions();
+    const chosenShipper = filterSel.value;
     try {
       const resp = await fetchMapRoutes({
         orders: state.result.orders,
         colors: state.result.colors,
-        selected_shipper: filterSel.value,
+        selected_shipper: chosenShipper,
         draw_routes: routeCheck.checked,
         api_key: state.apiKey,
       });
+      if (mySeq !== refreshSeq) return;
       routesData = resp.routes || [];
       if (routesData.length > 0) {
         gmapsLink.href = routesData[0].google_maps_url || "https://www.google.com/maps";
         gmapsLink.textContent = `Google Maps (S${routesData[0].shipper_id}) ↗`;
       }
     } catch {
+      if (mySeq !== refreshSeq) return;
       routesData = [];
     }
 

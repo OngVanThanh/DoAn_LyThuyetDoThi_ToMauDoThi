@@ -112,8 +112,8 @@ export function createChartsView(state) {
     const pad = { top: 30, right: 42, bottom: 34, left: 42 };
     const cw = w - pad.left - pad.right;
     const ch = h - pad.top - pad.bottom;
-    const maxE = Math.max(...rows.map(r => r.edges), 1) * 1.25;
-    const maxS = Math.max(...rows.map(r => r.wp_shippers), 1) * 1.25;
+    const maxE = Math.max(...rows.map(r => r.edges), 1) * 1.35;
+    const maxS = Math.max(...rows.map(r => r.wp_shippers), 1) * 1.22;
 
     ctx.fillStyle = theme.card;
     ctx.fillRect(0, 0, w, h);
@@ -147,10 +147,17 @@ export function createChartsView(state) {
       ctx.beginPath(); ctx.roundRect(cx - barW / 2, y, barW, bh, [8, 8, 0, 0]); ctx.fill();
       ctx.globalAlpha = 1;
 
-      ctx.fillStyle = theme.fg;
-      ctx.font = "600 11px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center"; ctx.textBaseline = "bottom";
-      ctx.fillText(`${r.edges}`, cx, y - 4);
+      ctx.font = "700 11px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "center";
+      if (bh >= 28) {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.textBaseline = "top";
+        ctx.fillText(`${r.edges}`, cx, y + 7);
+      } else {
+        ctx.fillStyle = theme.fg;
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`${r.edges}`, cx, y - 4);
+      }
 
       ctx.fillStyle = theme.muted;
       ctx.font = "11px -apple-system, BlinkMacSystemFont, sans-serif";

@@ -774,6 +774,10 @@ details.shift-card summary::-webkit-details-marker { display: none; }
   overflow: hidden;
   box-shadow: var(--shadow-lg);
 }
+.modal-box .scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .global-toast {
   position: fixed;
   right: 20px;

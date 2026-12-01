@@ -11,10 +11,10 @@ import {
   solveSchedule,
   uploadOrdersFile,
 } from "./api.js";
-import { createChartsView } from "./chartsView.js";
+import { createChartsView } from "./chartsView.js?v=2";
 import { createEditorView } from "./editorView.js";
 import { createGraphView } from "./graphView.js";
-import { createMapView } from "./mapView.js";
+import { createMapView } from "./mapView.js?v=2";
 
 const TAB_META = {
   tab1: { eyebrow: "01 · Đồ thị & Lịch trình", title: "Phân bổ Shipper TP.HCM" },
