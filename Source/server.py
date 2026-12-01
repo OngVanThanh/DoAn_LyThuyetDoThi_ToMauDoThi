@@ -44,6 +44,11 @@ from services.data_loader import (
     load_orders_from_excel,
     save_orders_to_csv,
 )
+from services.geocoding_service import (
+    parse_google_maps_url,
+    reverse_geocode_hcm,
+    search_hcm_address,
+)
 from services.routing_service import build_google_maps_dir_url, get_route_geometry
 
 WEB_DIR = SOURCE_DIR / "web"
@@ -409,7 +414,10 @@ async def api_map_routes(request: Request) -> JSONResponse:
     colors_raw = body.get("colors", [])
     selected_shipper = str(body.get("selected_shipper", "ALL"))
     draw_routes = bool(body.get("draw_routes", True))
-    api_key = str(body.get("api_key", "")).strip() or load_google_maps_api_key()
+    api_key = str(body.get("api_key", "")).strip()
+    speed_kmh, speed_err = _parse_positive_float(body.get("speed_kmh", DEFAULT_SPEED_KMH), "speed_kmh", 1.0, 120.0)
+    if speed_err:
+        speed_kmh = DEFAULT_SPEED_KMH
 
     orders, errors = _parse_orders_payload(raw_orders)
     if errors:
@@ -423,24 +431,13 @@ async def api_map_routes(request: Request) -> JSONResponse:
         groups.setdefault(sid, []).append((idx, o))
 
     allow_google_legs = draw_routes and bool(api_key) and len(orders) <= 30
+    allow_osrm_legs = draw_routes and (not allow_google_legs) and len(orders) <= 30
     routes_payload: list[dict] = []
 
     for sid in sorted(groups.keys()):
         shift = sorted(groups[sid], key=lambda pair: (pair[1].start_min, pair[1].id))
-        stops = [
-            {
-                "step": step,
-                "idx": idx,
-                "label": f"S{sid}-{step}",
-                "id": o.id,
-                "address": o.address,
-                "time": f"{min_to_time_str(o.start_min)}–{min_to_time_str(o.end_min)}",
-                "lat": o.lat,
-                "lon": o.lon,
-            }
-            for step, (idx, o) in enumerate(shift, start=1)
-        ]
         legs = []
+        total_km = 0.0
         for k in range(len(shift) - 1):
             o1, o2 = shift[k][1], shift[k + 1][1]
             dist_km, pts, src = get_route_geometry(
@@ -450,20 +447,47 @@ async def api_map_routes(request: Request) -> JSONResponse:
                 o2.lon,
                 use_google=allow_google_legs,
                 api_key=api_key,
+                use_osrm=allow_osrm_legs,
             )
+            total_km += dist_km
+            leg_min = round((dist_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
             legs.append(
                 {
                     "from_id": o1.id,
                     "to_id": o2.id,
                     "dist_km": round(dist_km, 2),
+                    "travel_min": leg_min,
                     "source": src,
                     "path": pts,
                 }
             )
+        stops = []
+        for step, (idx, o) in enumerate(shift, start=1):
+            leg_info = legs[step - 2] if step > 1 else None
+            stops.append(
+                {
+                    "step": step,
+                    "idx": idx,
+                    "label": f"S{sid}·{step}",
+                    "id": o.id,
+                    "address": o.address,
+                    "time": f"{min_to_time_str(o.start_min)}–{min_to_time_str(o.end_min)}",
+                    "lat": o.lat,
+                    "lon": o.lon,
+                    "leg_km": leg_info["dist_km"] if leg_info else 0.0,
+                    "travel_min": leg_info["travel_min"] if leg_info else 0.0,
+                    "leg_source": leg_info["source"] if leg_info else "",
+                }
+            )
+        total_min = round((total_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
+        window_str = f"{min_to_time_str(shift[0][1].start_min)}–{min_to_time_str(shift[-1][1].end_min)}"
         routes_payload.append(
             {
                 "shipper_id": sid,
                 "color": get_shipper_color(sid),
+                "window": window_str,
+                "total_km": round(total_km, 2),
+                "total_travel_min": total_min,
                 "google_maps_url": build_google_maps_dir_url([o for _, o in shift]),
                 "stops": stops,
                 "legs": legs,
@@ -471,6 +495,45 @@ async def api_map_routes(request: Request) -> JSONResponse:
         )
 
     return JSONResponse({"routes": routes_payload})
+
+
+async def api_geocode_search(request: Request) -> JSONResponse:
+    """Tìm địa chỉ TP.HCM / bóc link Google Maps / tọa độ thô (3-trong-1, miễn phí 0 API Key)."""
+    q = str(request.query_params.get("q", "")).strip()
+    try:
+        limit = max(1, min(10, int(request.query_params.get("limit", "6"))))
+    except ValueError:
+        limit = 6
+    result = search_hcm_address(q, limit=limit)
+    if result.get("error"):
+        return JSONResponse({"errors": [result["error"]], "items": [], "mode": result.get("mode", "search")}, status_code=400)
+    return JSONResponse(result)
+
+
+async def api_geocode_reverse(request: Request) -> JSONResponse:
+    """Gợi ý ngược tên đường/quận TP.HCM khi người dùng click trực tiếp lên bản đồ."""
+    lat, err_lat = _parse_positive_float(request.query_params.get("lat"), "lat", -90.0, 90.0)
+    if err_lat:
+        return JSONResponse({"errors": [err_lat]}, status_code=400)
+    lon, err_lon = _parse_positive_float(request.query_params.get("lon"), "lon", -180.0, 180.0)
+    if err_lon:
+        return JSONResponse({"errors": [err_lon]}, status_code=400)
+    return JSONResponse(reverse_geocode_hcm(lat, lon))
+
+
+async def api_geocode_parse_gmaps(request: Request) -> JSONResponse:
+    """Bóc tọa độ và tên địa điểm từ đường link Google Maps người dùng dán vào."""
+    body, err_resp = await _read_json_body(request)
+    if err_resp is not None:
+        return err_resp
+    url = str(body.get("url", "")).strip()
+    parsed = parse_google_maps_url(url)
+    if not parsed:
+        return JSONResponse(
+            {"errors": ["Không đọc được tọa độ từ link Google Maps này. Hãy chọn 1 địa điểm cụ thể trên Google Maps rồi copy link."]},
+            status_code=400,
+        )
+    return JSONResponse(parsed)
 
 
 async def api_export_excel(request: Request) -> Response:
@@ -519,6 +582,14 @@ async def api_health(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
+class _NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:
+        resp = await super().get_response(path, scope)
+        if path == "" or path.endswith((".html", ".css", ".js")):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 app = Starlette(
     routes=[
         Route("/api/health", api_health, methods=["GET"]),
@@ -530,9 +601,12 @@ app = Starlette(
         Route("/api/orders/save", api_save_orders, methods=["POST"]),
         Route("/api/solve", api_solve, methods=["POST"]),
         Route("/api/map/routes", api_map_routes, methods=["POST"]),
+        Route("/api/geocode/search", api_geocode_search, methods=["GET"]),
+        Route("/api/geocode/reverse", api_geocode_reverse, methods=["GET"]),
+        Route("/api/geocode/parse-gmaps", api_geocode_parse_gmaps, methods=["POST"]),
         Route("/api/benchmark/scale", api_benchmark_scale, methods=["POST"]),
         Route("/api/export/excel", api_export_excel, methods=["POST"]),
-        Mount("/", app=StaticFiles(directory=str(WEB_DIR), html=True), name="web"),
+        Mount("/", app=_NoCacheStaticFiles(directory=str(WEB_DIR), html=True), name="web"),
     ]
 )
 

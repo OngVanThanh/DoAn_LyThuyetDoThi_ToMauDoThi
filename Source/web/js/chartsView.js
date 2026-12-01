@@ -1,6 +1,6 @@
 /** Tab 4: Thực nghiệm & So sánh (2 Biểu đồ Canvas có Hover Tooltip + 2 Bảng số liệu từ Python core/benchmark.py). */
 
-import { downloadTextCsv, getThemeColors } from "./api.js";
+import { downloadTextCsv, getThemeColors } from "./api.js?v=3";
 
 export function createChartsView(state) {
   const algoCanvas = document.getElementById("algoChartCanvas");

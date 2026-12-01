@@ -1,404 +1,983 @@
-/** Tab 2: Live Map TP.HCM tích hợp Google Maps JS API thật (Phương án B) + dự phòng Vector Canvas offline. */
+/** Tab 2: Bản đồ TP.HCM 2 cột (Desktop) · 1 chế độ Tối giản (Leaflet Carto Positron/Dark + OSRM) · Nhập đơn 3-trong-1 + Dự phòng Vector Offline. */
 
-import { escapeHtml, fetchMapRoutes, getThemeColors } from "./api.js";
+import {
+  escapeHtml,
+  fetchMapRoutes,
+  getThemeColors,
+  reverseGeocodeCoord,
+  searchAddressOrGmaps,
+} from "./api.js?v=3";
 
-const MAP_BOUNDS = { minLat: 10.712, maxLat: 10.848, minLon: 106.592, maxLon: 106.758 };
+const HCM_CENTER = [10.7769, 106.6820];
+const MAP_BOUNDS = { minLat: 10.714, maxLat: 10.844, minLon: 106.596, maxLon: 106.752 };
+
+// Bản đồ nền Tối giản Esri World Gray Canvas (Miễn phí 100%, 0 API Key, 0 watermark)
+const TILE_LIGHT_BASE = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+const TILE_LIGHT_REF = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}";
+const TILE_DARK_BASE = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+const TILE_DARK_REF = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}";
+const TILE_ATTR = 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> · Routes &copy; <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a>';
+
+// Hình học tối giản TP.HCM cho chế độ dự phòng Offline (khi mất Wi-Fi không tải được tile)
+const SAIGON_RIVER = [
+  [10.848, 106.706], [10.838, 106.712], [10.826, 106.719], [10.816, 106.733],
+  [10.805, 106.737], [10.797, 106.727], [10.789, 106.723], [10.781, 106.712],
+  [10.772, 106.707], [10.762, 106.712], [10.754, 106.725], [10.742, 106.738],
+  [10.728, 106.744], [10.712, 106.748],
+];
+const CANALS = [
+  [[10.789, 106.708], [10.788, 106.695], [10.793, 106.682], [10.792, 106.666], [10.784, 106.654]],
+  [[10.768, 106.707], [10.759, 106.694], [10.751, 106.678], [10.747, 106.658], [10.741, 106.635]],
+  [[10.752, 106.719], [10.746, 106.702], [10.744, 106.684]],
+];
+const PARKS = [
+  { lat: 10.7745, lon: 106.6925, rx: 0.0045, ry: 0.0030 },
+  { lat: 10.7882, lon: 106.7055, rx: 0.0055, ry: 0.0042 },
+  { lat: 10.8125, lon: 106.6765, rx: 0.0062, ry: 0.0052 },
+  { lat: 10.7662, lon: 106.6368, rx: 0.0058, ry: 0.0045 },
+  { lat: 10.7315, lon: 106.7245, rx: 0.0095, ry: 0.0060 },
+  { lat: 10.7720, lon: 106.7200, rx: 0.0110, ry: 0.0085 },
+];
+const HIGHWAYS = [
+  [[10.840, 106.748], [10.812, 106.731], [10.799, 106.721], [10.785, 106.701], [10.773, 106.688]],
+  [[10.834, 106.745], [10.824, 106.718], [10.817, 106.692], [10.815, 106.666]],
+  [[10.739, 106.602], [10.748, 106.645], [10.754, 106.678], [10.766, 106.703], [10.774, 106.725]],
+  [[10.722, 106.618], [10.727, 106.665], [10.731, 106.706], [10.736, 106.742]],
+  [[10.838, 106.625], [10.810, 106.635], [10.798, 106.655], [10.788, 106.672], [10.774, 106.695]],
+  [[10.842, 106.662], [10.818, 106.665], [10.798, 106.678], [10.776, 106.696], [10.748, 106.704], [10.718, 106.706]],
+];
+const SECONDARY_ROADS = [
+  [[10.805, 106.612], [10.801, 106.648], [10.799, 106.685], [10.800, 106.716]],
+  [[10.776, 106.620], [10.771, 106.658], [10.768, 106.692], [10.777, 106.705]],
+  [[10.765, 106.604], [10.762, 106.638], [10.755, 106.670], [10.757, 106.702]],
+  [[10.828, 106.688], [10.804, 106.708], [10.783, 106.707], [10.762, 106.712]],
+];
 const HCM_DISTRICTS = [
-  { name: "Quận 1", lat: 10.7756, lon: 106.7004 }, { name: "Quận 3", lat: 10.7843, lon: 106.6844 },
-  { name: "Quận 5", lat: 10.7559, lon: 106.6673 }, { name: "Quận 7", lat: 10.7340, lon: 106.7218 },
-  { name: "Quận 10", lat: 10.7725, lon: 106.6678 }, { name: "Quận 11", lat: 10.7639, lon: 106.6474 },
-  { name: "Bình Thạnh", lat: 10.8038, lon: 106.7091 }, { name: "Phú Nhuận", lat: 10.7992, lon: 106.6803 },
-  { name: "Tân Bình", lat: 10.8014, lon: 106.6526 }, { name: "Tân Phú", lat: 10.7901, lon: 106.6281 },
-  { name: "Gò Vấp", lat: 10.8387, lon: 106.6653 }, { name: "Bình Tân", lat: 10.7652, lon: 106.6038 },
-  { name: "Thủ Đức", lat: 10.8260, lon: 106.7310 }, { name: "Quận 4", lat: 10.7578, lon: 106.7013 },
+  { name: "QUẬN 1", lat: 10.774, lon: 106.698, major: true },
+  { name: "BÌNH THẠNH", lat: 10.806, lon: 106.709, major: true },
+  { name: "THỦ ĐỨC", lat: 10.830, lon: 106.732, major: true },
+  { name: "QUẬN 7", lat: 10.735, lon: 106.718, major: true },
+  { name: "TÂN BÌNH", lat: 10.806, lon: 106.652, major: false },
+  { name: "QUẬN 10", lat: 10.773, lon: 106.668, major: false },
+  { name: "QUẬN 11", lat: 10.763, lon: 106.647, major: false },
+  { name: "TÂN PHÚ", lat: 10.793, lon: 106.626, major: false },
+  { name: "BÌNH TÂN", lat: 10.754, lon: 106.609, major: false },
+  { name: "PHÚ NHUẬN", lat: 10.798, lon: 106.681, major: false },
+  { name: "GÒ VẤP", lat: 10.835, lon: 106.666, major: false },
+  { name: "QUẬN 5", lat: 10.755, lon: 106.668, major: false },
 ];
 
-const APPLE_LIGHT_GMAP_STYLE = [
-  { elementType: "geometry", stylers: [{ color: "#f5f5f7" }] },
-  { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#52525b" }] },
-  { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#e5e7eb" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#cfe2f3" }] },
-  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#dff0d8" }] },
-];
+function isDarkTheme() {
+  return document.documentElement.getAttribute("data-theme") === "dark";
+}
 
-let gmapsLoadPromise = null;
-let loadedKey = "";
-
-function loadGoogleMapsSdk(apiKey) {
-  if (window.google?.maps && loadedKey === apiKey) {
-    return Promise.resolve(window.google.maps);
+function looksLikeGmapsOrCoords(text) {
+  const low = String(text || "").trim().toLowerCase();
+  if (!low) return false;
+  if (low.includes("google.com/maps") || low.includes("maps.google.") || low.includes("maps.app.goo.gl") || low.includes("goo.gl/maps")) {
+    return true;
   }
-  if (gmapsLoadPromise && loadedKey === apiKey) return gmapsLoadPromise;
+  return /^\s*-?\d+(?:\.\d+)?\s*[,;\s]\s*-?\d+(?:\.\d+)?\s*$/.test(low);
+}
 
-  loadedKey = apiKey;
-  gmapsLoadPromise = new Promise((resolve, reject) => {
-    const old = document.getElementById("gmaps-sdk-script");
-    if (old) old.remove();
-    const cbName = "__initGmapsCb_" + Date.now();
-    const timer = setTimeout(() => {
-      delete window[cbName];
-      gmapsLoadPromise = null;
-      reject(new Error("Quá thời gian tải Google Maps (có thể đang mất kết nối Internet) — đã chuyển sang Bản đồ Vector TP.HCM."));
-    }, 6000);
-    window[cbName] = () => {
-      clearTimeout(timer);
-      delete window[cbName];
-      resolve(window.google.maps);
-    };
-    const script = document.createElement("script");
-    script.id = "gmaps-sdk-script";
-    script.async = true;
-    script.defer = true;
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=vi&region=VN&callback=${cbName}`;
-    script.onerror = () => {
-      clearTimeout(timer);
-      delete window[cbName];
-      gmapsLoadPromise = null;
-      reject(new Error("Không tải được Google Maps JS API (mất mạng hoặc lỗi API Key) — đã chuyển sang Bản đồ Vector TP.HCM."));
-    };
-    document.head.appendChild(script);
-  });
-  return gmapsLoadPromise;
+function parseGmapsOrCoordsClient(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return null;
+
+  // 1. Tọa độ thô "lat, lon"
+  const rawMatch = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (rawMatch) {
+    const lat = Number(rawMatch[1]), lon = Number(rawMatch[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      return { lat: +lat.toFixed(5), lon: +lon.toFixed(5), name: "", mode: "coords" };
+    }
+  }
+
+  // 2. Link Google Maps đầy đủ (bóc tức thì 0 ms; link rút gọn maps.app.goo.gl sẽ để backend giải mã redirect)
+  const low = text.toLowerCase();
+  if (!low.includes("google.com/maps") && !low.includes("maps.google.")) return null;
+
+  let lat = null, lon = null;
+  // Ưu tiên tọa độ ghim chính xác !3d<lat>!4d<lon>
+  const pinMatches = [...text.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];
+  if (pinMatches.length > 0) {
+    const last = pinMatches[pinMatches.length - 1];
+    lat = Number(last[1]); lon = Number(last[2]);
+  }
+  // Tọa độ /@lat,lon
+  if (lat === null) {
+    const atM = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(text);
+    if (atM) { lat = Number(atM[1]); lon = Number(atM[2]); }
+  }
+  // Tham số query ?q=lat,lon | ?ll=lat,lon | ?query=lat,lon
+  if (lat === null) {
+    const qM = /[?&](?:q|ll|query|destination|center)=(-?\d+\.\d+)(?:%2C|,)\+?(-?\d+\.\d+)/i.exec(text);
+    if (qM) { lat = Number(qM[1]); lon = Number(qM[2]); }
+  }
+  if (lat === null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    return null;
+  }
+
+  // Bóc tên địa điểm từ /maps/place/<Name>/ nếu không phải chuỗi tọa độ
+  let name = "";
+  const placeM = /\/maps\/place\/([^/@?]+)/.exec(text);
+  if (placeM) {
+    try {
+      const decoded = decodeURIComponent(placeM[1].replace(/\+/g, " ")).trim();
+      if (!/^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/.test(decoded) && !/^\d+°/.test(decoded)) {
+        name = decoded;
+      }
+    } catch { /* bỏ qua nếu chuỗi encode lỗi */ }
+  }
+  return { lat: +lat.toFixed(5), lon: +lon.toFixed(5), name, mode: "gmaps_url" };
 }
 
 export function createMapView(state, onSelectCoord) {
-  const gmapDiv = document.getElementById("googleMapDiv");
-  const canvas = document.getElementById("mapCanvas");
   const container = document.getElementById("mapContainer");
+  const leafletDiv = document.getElementById("leafletMapDiv");
+  const canvas = document.getElementById("mapCanvas");
   const tooltip = document.getElementById("mapTooltip");
   const banner = document.getElementById("mapAuthBanner");
-  const subtitle = document.getElementById("mapSubtitle");
-  const filterSel = document.getElementById("mapShipperFilter");
-  const styleSel = document.getElementById("mapStyleSelect");
+  const modePill = document.getElementById("mapModePill");
   const routeCheck = document.getElementById("mapCurvedRouteCheck");
   const gmapsLink = document.getElementById("openGmapsDirLink");
+  const showAllBtn = document.getElementById("mapShowAllBtn");
+  const shipperList = document.getElementById("mapShipperList");
 
-  let routesData = [];
+  const searchInput = document.getElementById("mapPlaceSearch");
+  const searchDropdown = document.getElementById("mapSearchResults");
+  const coordInput = document.getElementById("clickedCoordInput");
+  const addrInput = document.getElementById("addOrderAddr");
+  const clearPinBtn = document.getElementById("clearMapPinBtn");
+  const addMsg = document.getElementById("addOrderMsg");
+
+  let allRoutesData = [];
+  let selectedShipper = "ALL"; // "ALL" | number
+  let highlightedStopId = null;
   let hoveredOrderIdx = -1;
   let clickedLatLon = null;
+  let addrWasAutoFilled = true;
   let refreshSeq = 0;
+  let reverseSeq = 0;
+  let searchTimer = null;
+  let searchSeq = 0;
 
-  // Google Maps live objects
-  let gmap = null;
-  let gmapInfo = null;
-  let gmapOverlays = [];
-  let gmapClickMarker = null;
-  let gmapAuthFailed = false;
+  // Leaflet state
+  let lmap = null;
+  let tileLayer = null;
+  let routeLayerGroup = null;
+  let markerLayerGroup = null;
+  let clickMarker = null;
+  let leafletMarkerByStopId = new Map();
+  let useOfflineCanvas = false;
+  let tileLoadedOnce = false;
+  let tileErrorCount = 0;
 
-  window.gm_authFailure = () => {
-    gmapAuthFailed = true;
-    banner.innerHTML = "<b>Google Maps API Key chưa hợp lệ hoặc chưa bật Billing/Maps JS API.</b> Đã tự chuyển sang bản đồ vector TP.HCM dự phòng.";
-    banner.classList.remove("hidden");
-    showCanvasMode();
-    drawCanvas();
-  };
+  // Offline Canvas camera state
+  const cam = { zoom: 1.0, cx: 106.674, cy: 10.779 };
+  let isPanning = false, panMoved = false, panLastX = 0, panLastY = 0;
 
-  function showGoogleMode() {
-    gmapDiv.classList.remove("hidden");
-    canvas.classList.add("hidden");
-    styleSel.disabled = false;
-    subtitle.textContent = "Google Maps TP.HCM trực tuyến · Click trực tiếp lên bản đồ để chọn tọa độ thêm đơn";
+  function showInlineNote(text, type = "ok") {
+    if (!addMsg) return;
+    addMsg.className = `inline-msg ${type}`;
+    addMsg.textContent = text;
+    if (type === "ok") {
+      setTimeout(() => {
+        if (addMsg.textContent === text) addMsg.classList.add("hidden");
+      }, 2600);
+    }
   }
 
-  function showCanvasMode() {
-    gmapDiv.classList.add("hidden");
+  function updateModePill() {
+    if (!modePill) return;
+    const osrmActive = allRoutesData.some(g => g.legs.some(l => l.source === "OSRM"));
+    const routingLabel = routeCheck.checked ? (osrmActive ? "OSRM" : "Haversine") : "Đường thẳng";
+    if (useOfflineCanvas) {
+      modePill.textContent = `Bản đồ Tối giản (Offline) · ${routingLabel}`;
+    } else {
+      modePill.textContent = `Bản đồ Tối giản · ${routingLabel}`;
+    }
+  }
+
+  function switchToOfflineCanvas(reason = "") {
+    useOfflineCanvas = true;
+    leafletDiv.classList.add("hidden");
     canvas.classList.remove("hidden");
-    styleSel.disabled = true;
-    subtitle.textContent = "Bản đồ Vector TP.HCM (Dự phòng khi chưa nhập Google API Key hoặc Offline) · Click để chọn tọa độ";
+    if (reason) {
+      banner.textContent = reason;
+      banner.classList.remove("hidden");
+    }
+    updateModePill();
+    drawCanvas();
   }
 
+  function switchToLeaflet() {
+    useOfflineCanvas = false;
+    leafletDiv.classList.remove("hidden");
+    canvas.classList.add("hidden");
+    banner.classList.add("hidden");
+    updateModePill();
+  }
+
+  function buildTileLayer() {
+    const dark = isDarkTheme();
+    const baseUrl = dark ? TILE_DARK_BASE : TILE_LIGHT_BASE;
+    const refUrl = dark ? TILE_DARK_REF : TILE_LIGHT_REF;
+
+    const baseLayer = window.L.tileLayer(baseUrl, {
+      maxNativeZoom: 16,
+      maxZoom: 19,
+      zIndex: 1,
+      attribution: TILE_ATTR,
+    });
+    const refLayer = window.L.tileLayer(refUrl, {
+      maxNativeZoom: 16,
+      maxZoom: 19,
+      zIndex: 2,
+      opacity: 0.92,
+    });
+
+    baseLayer.on("tileload", () => {
+      tileLoadedOnce = true;
+      tileErrorCount = 0;
+      if (useOfflineCanvas) switchToLeaflet();
+    });
+    baseLayer.on("tileerror", () => {
+      tileErrorCount++;
+      if (!tileLoadedOnce && tileErrorCount >= 4 && !useOfflineCanvas) {
+        switchToOfflineCanvas("Không tải được bản đồ trực tuyến (đang Offline) — tự chuyển sang Bản đồ Tối giản dự phòng.");
+      }
+    });
+    return window.L.layerGroup([baseLayer, refLayer]);
+  }
+
+  function ensureLeaflet() {
+    if (typeof window.L === "undefined") {
+      switchToOfflineCanvas("Đang dùng Bản đồ Vector Tối giản TP.HCM.");
+      return false;
+    }
+    if (!lmap) {
+      lmap = window.L.map(leafletDiv, {
+        center: HCM_CENTER,
+        zoom: 12,
+        zoomControl: false,
+        attributionControl: true,
+        preferCanvas: false,
+      });
+      tileLayer = buildTileLayer().addTo(lmap);
+      routeLayerGroup = window.L.layerGroup().addTo(lmap);
+      markerLayerGroup = window.L.layerGroup().addTo(lmap);
+
+      lmap.on("click", ev => {
+        const pt = { lat: +ev.latlng.lat.toFixed(5), lon: +ev.latlng.lng.toFixed(5) };
+        handleMapPick(pt, true);
+      });
+    }
+    return true;
+  }
+
+  function makePillIcon(label, color, isDimmed, isFocused) {
+    const cls = `leaflet-pill-pin${isDimmed ? " dimmed" : ""}${isFocused ? " focused" : ""}`;
+    return window.L.divIcon({
+      className: "leaflet-pill-wrap",
+      html: `<div class="${cls}" style="--pin-color:${color};"><span>${escapeHtml(label)}</span><i></i></div>`,
+      iconSize: [48, 28],
+      iconAnchor: [24, 26],
+    });
+  }
+
+  function makeArrowIcon(angleDeg, color, isDimmed) {
+    return window.L.divIcon({
+      className: "leaflet-arrow-wrap",
+      html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${angleDeg}deg);opacity:${isDimmed ? 0.16 : 0.95};filter:drop-shadow(0 1px 1.5px rgba(0,0,0,0.35));"><polygon points="15,8 3,2.5 6.2,8 3,13.5" fill="${color}" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+  }
+
+  function makeTargetIcon() {
+    return window.L.divIcon({
+      className: "leaflet-target-wrap",
+      html: `<div class="leaflet-target-pin"><span class="pulse"></span><span class="core"></span></div>`,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12],
+    });
+  }
+
+  function syncClickMarker(fly = false) {
+    if (lmap && window.L) {
+      if (clickMarker) {
+        lmap.removeLayer(clickMarker);
+        clickMarker = null;
+      }
+      if (clickedLatLon) {
+        clickMarker = window.L.marker([clickedLatLon.lat, clickedLatLon.lon], {
+          icon: makeTargetIcon(),
+          zIndexOffset: 900,
+          interactive: false,
+        }).addTo(lmap);
+        if (fly && !useOfflineCanvas) {
+          lmap.flyTo([clickedLatLon.lat, clickedLatLon.lon], Math.max(lmap.getZoom(), 15), { duration: 0.6 });
+        }
+      }
+    }
+    if (useOfflineCanvas) {
+      if (fly && clickedLatLon) {
+        cam.cx = clickedLatLon.lon;
+        cam.cy = clickedLatLon.lat;
+        cam.zoom = Math.max(cam.zoom, 1.8);
+      }
+      drawCanvas();
+    }
+  }
+
+  async function handleMapPick(pt, shouldReverse = true, explicitAddr = null) {
+    clickedLatLon = { lat: +Number(pt.lat).toFixed(5), lon: +Number(pt.lon).toFixed(5) };
+    clearPinBtn.classList.remove("hidden");
+    onSelectCoord(clickedLatLon);
+    syncClickMarker(Boolean(explicitAddr));
+
+    if (explicitAddr) {
+      addrInput.value = explicitAddr;
+      addrWasAutoFilled = true;
+      return;
+    }
+    if (shouldReverse) {
+      const myRev = ++reverseSeq;
+      const canOverwrite = !addrInput.value.trim() || addrWasAutoFilled;
+      if (canOverwrite) addrInput.placeholder = "Đang gợi ý tên đường…";
+      try {
+        const rev = await reverseGeocodeCoord(clickedLatLon.lat, clickedLatLon.lon);
+        if (myRev !== reverseSeq) return;
+        if (canOverwrite && rev?.address) {
+          addrInput.value = rev.address;
+          addrWasAutoFilled = true;
+        }
+      } catch {
+        // Bỏ qua im lặng nếu mất kết nối backend
+      } finally {
+        if (myRev === reverseSeq) addrInput.placeholder = "Địa chỉ giao (tự gợi ý khi click bản đồ)";
+      }
+    }
+  }
+
+  function clearClickedPin() {
+    clickedLatLon = null;
+    coordInput.value = "";
+    clearPinBtn.classList.add("hidden");
+    syncClickMarker(false);
+  }
+
+  function renderLeafletData(shouldFitBounds = false) {
+    if (!lmap || !window.L || useOfflineCanvas) return;
+    routeLayerGroup.clearLayers();
+    markerLayerGroup.clearLayers();
+    leafletMarkerByStopId.clear();
+
+    const dark = isDarkTheme();
+    const caseColor = dark ? "#0F131B" : "#FFFFFF";
+    const boundsPts = [];
+
+    allRoutesData.forEach(group => {
+      const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
+      const isSelected = selectedShipper === group.shipper_id;
+
+      // 1. 2-layer Cased Polylines + Directional Midpoint Arrows
+      group.legs.forEach(leg => {
+        const pts = leg.path.map(p => [p[0], p[1]]);
+        if (pts.length < 2) return;
+        const isStraight = pts.length === 2 && !routeCheck.checked;
+
+        // Casing layer
+        window.L.polyline(pts, {
+          color: caseColor,
+          weight: isSelected ? 8 : 6.5,
+          opacity: isDimmed ? 0.14 : 0.92,
+          dashArray: isStraight ? "7 6" : null,
+          lineCap: "round",
+          lineJoin: "round",
+          interactive: false,
+        }).addTo(routeLayerGroup);
+
+        // Inner Shipper color layer
+        const inner = window.L.polyline(pts, {
+          color: group.color,
+          weight: isSelected ? 4.5 : 3.4,
+          opacity: isDimmed ? 0.16 : 0.94,
+          dashArray: isStraight ? "7 6" : null,
+          lineCap: "round",
+          lineJoin: "round",
+        }).addTo(routeLayerGroup);
+
+        inner.bindTooltip(
+          `<b>Shipper ${group.shipper_id}</b> · ${escapeHtml(leg.from_id)} → ${escapeHtml(leg.to_id)}<br><b>${leg.dist_km} km</b> (~${leg.travel_min}p · ${escapeHtml(leg.source)})`,
+          { sticky: true, className: "leaflet-apple-tip" }
+        );
+
+        // Directional chevron at midpoint
+        const mid = Math.floor((pts.length - 1) / 2);
+        const p1 = pts[mid], p2 = pts[mid + 1];
+        const midLat = (p1[0] + p2[0]) / 2;
+        const midLon = (p1[1] + p2[1]) / 2;
+        const angle = (Math.atan2(-(p2[0] - p1[0]), p2[1] - p1[1]) * 180) / Math.PI;
+        window.L.marker([midLat, midLon], {
+          icon: makeArrowIcon(angle, group.color, isDimmed),
+          interactive: false,
+          zIndexOffset: isDimmed ? -200 : 120,
+        }).addTo(routeLayerGroup);
+      });
+
+      // 2. Pill Markers
+      group.stops.forEach(st => {
+        if (selectedShipper === "ALL" || isSelected) {
+          boundsPts.push([st.lat, st.lon]);
+        }
+        const isFocused = highlightedStopId === st.id;
+        const marker = window.L.marker([st.lat, st.lon], {
+          icon: makePillIcon(st.label, group.color, isDimmed, isFocused),
+          zIndexOffset: isFocused ? 700 : (isSelected ? 400 : (isDimmed ? -100 : 200)),
+        }).addTo(markerLayerGroup);
+
+        const legText = st.step > 1 ? `<div class="muted">Chặng trước: ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>` : `<div class="muted">Điểm xuất phát của Shipper ${group.shipper_id}</div>`;
+        marker.bindTooltip(
+          `<div style="font-weight:650;color:${group.color};">${escapeHtml(st.id)} · Shipper ${group.shipper_id} (Chặng ${st.step})</div>` +
+          `<div>${escapeHtml(st.address)}</div>` +
+          `<div class="mono">${escapeHtml(st.time)}</div>${legText}`,
+          { direction: "top", offset: [0, -22], className: "leaflet-apple-tip" }
+        );
+
+        marker.on("click", ev => {
+          window.L.DomEvent.stopPropagation(ev);
+          selectShipper(selectedShipper === group.shipper_id ? "ALL" : group.shipper_id, true);
+        });
+
+        leafletMarkerByStopId.set(st.id, { marker, st, group });
+      });
+    });
+
+    if (shouldFitBounds && boundsPts.length > 0) {
+      const bounds = window.L.latLngBounds(boundsPts);
+      lmap.fitBounds(bounds, { padding: [46, 46], maxZoom: 15, animate: true });
+    }
+    syncClickMarker(false);
+  }
+
+  function updateMarkerFocus(stopId) {
+    highlightedStopId = stopId;
+    if (useOfflineCanvas) {
+      drawCanvas();
+      return;
+    }
+    leafletMarkerByStopId.forEach(({ marker, st, group }) => {
+      const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
+      const isFocused = highlightedStopId === st.id;
+      marker.setIcon(makePillIcon(st.label, group.color, isDimmed, isFocused));
+      marker.setZIndexOffset(isFocused ? 750 : (selectedShipper === group.shipper_id ? 400 : (isDimmed ? -100 : 200)));
+    });
+  }
+
+  // ==================== RIGHT INSPECTOR PANEL (2-WAY SYNC) ====================
+  function updateGmapsHeaderLink() {
+    if (!gmapsLink || !allRoutesData.length) return;
+    const target = selectedShipper === "ALL"
+      ? allRoutesData[0]
+      : allRoutesData.find(g => g.shipper_id === selectedShipper) || allRoutesData[0];
+    gmapsLink.href = target.google_maps_url || "https://www.google.com/maps";
+    gmapsLink.textContent = `Google Maps (S${target.shipper_id}) ↗`;
+  }
+
+  function renderInspectorList() {
+    if (!shipperList) return;
+    if (!allRoutesData.length) {
+      shipperList.innerHTML = `<div class="muted" style="padding:12px;">Chưa có dữ liệu lộ trình.</div>`;
+      return;
+    }
+    showAllBtn.classList.toggle("primary", selectedShipper === "ALL");
+
+    shipperList.innerHTML = allRoutesData.map(group => {
+      const active = selectedShipper === group.shipper_id;
+      const stopsHtml = active
+        ? `<div class="sp-map-stops">
+            ${group.stops.map(st => `
+              <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
+                <div class="sp-stop-top">
+                  <span style="font-weight:600;">#${st.step} ${escapeHtml(st.id)}</span>
+                  <span class="mono muted">${escapeHtml(st.time)}</span>
+                </div>
+                <div class="sp-stop-addr">${escapeHtml(st.address)}</div>
+                <div class="sp-stop-leg muted">${st.step > 1 ? `↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})` : "Điểm xuất phát"}</div>
+              </div>
+            `).join("")}
+            <a href="${escapeHtml(group.google_maps_url)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
+              Mở chỉ đường Shipper ${group.shipper_id} trên Google Maps ↗
+            </a>
+          </div>`
+        : "";
+
+      return `
+        <div class="sp-map-card${active ? " active" : ""}" data-sid="${group.shipper_id}">
+          <div class="sp-map-head">
+            <div class="shift-left">
+              <span class="color-dot" style="background:${group.color};"></span>
+              <span style="font-weight:650;">Shipper ${group.shipper_id}</span>
+              <span class="sp-count-pill">${group.stops.length} đơn</span>
+            </div>
+            <span class="mono muted">${group.total_km > 0 ? `${group.total_km} km` : "1 điểm"}</span>
+          </div>
+          <div class="sp-map-meta muted">
+            <span class="mono">${escapeHtml(group.window || "")}</span>
+            <span>${group.total_travel_min > 0 ? `~${group.total_travel_min}p chạy` : "Đơn độc lập"}</span>
+          </div>
+          ${stopsHtml}
+        </div>
+      `;
+    }).join("");
+
+    shipperList.querySelectorAll(".sp-map-card").forEach(card => {
+      card.addEventListener("click", ev => {
+        if (ev.target.closest("a")) return;
+        const sid = Number(card.dataset.sid);
+        selectShipper(selectedShipper === sid ? "ALL" : sid, true);
+      });
+    });
+
+    shipperList.querySelectorAll(".sp-map-stop").forEach(row => {
+      row.addEventListener("mouseenter", () => updateMarkerFocus(row.dataset.stopId));
+      row.addEventListener("mouseleave", () => updateMarkerFocus(null));
+    });
+  }
+
+  function fitOfflineCanvasToSelection() {
+    if (selectedShipper === "ALL") {
+      cam.zoom = 1.0; cam.cx = 106.674; cam.cy = 10.779;
+      return;
+    }
+    const target = allRoutesData.find(g => g.shipper_id === selectedShipper);
+    if (!target || !target.stops.length) return;
+    const lats = target.stops.map(s => s.lat), lons = target.stops.map(s => s.lon);
+    const minLa = Math.min(...lats), maxLa = Math.max(...lats);
+    const minLo = Math.min(...lons), maxLo = Math.max(...lons);
+    cam.cx = (minLo + maxLo) / 2;
+    cam.cy = (minLa + maxLa) / 2;
+    const dLat = Math.max(0.032, (maxLa - minLa) * 1.9);
+    const dLon = Math.max(0.044, (maxLo - minLo) * 1.8);
+    cam.zoom = Math.max(1.15, Math.min(2.6, Math.min((MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) / dLat, (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon) / dLon)));
+  }
+
+  function selectShipper(sid, shouldFit = true) {
+    selectedShipper = sid;
+    updateGmapsHeaderLink();
+    renderInspectorList();
+    if (useOfflineCanvas) {
+      if (shouldFit) fitOfflineCanvasToSelection();
+      drawCanvas();
+    } else {
+      renderLeafletData(shouldFit);
+    }
+  }
+
+  // ==================== OFFLINE MINIMALIST VECTOR CANVAS FALLBACK ====================
   function latLonToXY(lat, lon, w, h) {
-    const pad = 26;
+    const spanLon = (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon) / cam.zoom;
+    const spanLat = (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) / cam.zoom;
     return [
-      pad + ((lon - MAP_BOUNDS.minLon) / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon)) * (w - pad * 2),
-      h - pad - ((lat - MAP_BOUNDS.minLat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)) * (h - pad * 2),
+      w / 2 + ((lon - cam.cx) / spanLon) * w,
+      h / 2 - ((lat - cam.cy) / spanLat) * h,
     ];
   }
 
   function xyToLatLon(x, y, w, h) {
-    const pad = 26;
+    const spanLon = (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon) / cam.zoom;
+    const spanLat = (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) / cam.zoom;
     return {
-      lat: +Math.max(MAP_BOUNDS.minLat, Math.min(MAP_BOUNDS.maxLat, MAP_BOUNDS.minLat + ((h - pad - y) / (h - pad * 2)) * (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat))).toFixed(5),
-      lon: +Math.max(MAP_BOUNDS.minLon, Math.min(MAP_BOUNDS.maxLon, MAP_BOUNDS.minLon + ((x - pad) / (w - pad * 2)) * (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon))).toFixed(5),
+      lat: +(cam.cy - ((y - h / 2) / h) * spanLat).toFixed(5),
+      lon: +(cam.cx + ((x - w / 2) / w) * spanLon).toFixed(5),
     };
   }
 
-  function makeSvgPinIcon(label, bgColor) {
-    const width = Math.max(44, label.length * 8 + 14);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="26"><rect x="1" y="1" width="${width - 2}" height="24" rx="12" fill="${bgColor}" stroke="#ffffff" stroke-width="2"/><text x="${width / 2}" y="17" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="11" font-weight="700">${label}</text></svg>`;
-    return {
-      url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg),
-      scaledSize: new window.google.maps.Size(width, 26),
-      anchor: new window.google.maps.Point(width / 2, 13),
-    };
-  }
-
-  function renderGoogleMap() {
-    if (!gmap || !window.google?.maps) return;
-    gmapOverlays.forEach(o => o.setMap(null));
-    gmapOverlays = [];
-
-    const styleChoice = styleSel.value;
-    gmap.setMapTypeId(styleChoice === "hybrid" ? "hybrid" : "roadmap");
-    gmap.setOptions({ styles: styleChoice === "apple" ? APPLE_LIGHT_GMAP_STYLE : null });
-
-    const bounds = new window.google.maps.LatLngBounds();
-    let hasPoints = false;
-
-    routesData.forEach(group => {
-      const color = group.color;
-      group.legs.forEach(leg => {
-        const path = leg.path.map(pt => ({ lat: pt[0], lng: pt[1] }));
-        const poly = new window.google.maps.Polyline({
-          path,
-          geodesic: true,
-          strokeColor: color,
-          strokeOpacity: 0.88,
-          strokeWeight: 4,
-          icons: [{
-            icon: {
-              path: window.google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-              scale: 2.5,
-              fillColor: color,
-              fillOpacity: 1,
-              strokeWeight: 0,
-            },
-            offset: "55%",
-          }],
-          map: gmap,
-        });
-        poly.addListener("click", ev => {
-          gmapInfo.setContent(`<div style="font-size:12px;"><b>Shipper ${group.shipper_id}</b><br>${leg.from_id} → ${leg.to_id} · <b>${leg.dist_km} km</b> (${leg.source})</div>`);
-          gmapInfo.setPosition(ev.latLng);
-          gmapInfo.open(gmap);
-        });
-        gmapOverlays.push(poly);
-      });
-
-      group.stops.forEach(stop => {
-        hasPoints = true;
-        const pos = { lat: stop.lat, lng: stop.lon };
-        bounds.extend(pos);
-        const marker = new window.google.maps.Marker({
-          position: pos,
-          map: gmap,
-          icon: makeSvgPinIcon(stop.label, color),
-          title: `${stop.id} (${stop.time})`,
-        });
-        marker.addListener("click", () => {
-          gmapInfo.setContent(
-            `<div style="font-size:12px;line-height:1.45;">` +
-            `<div style="font-weight:700;color:${color};">Shipper ${group.shipper_id} · Chặng ${stop.step} (${stop.id})</div>` +
-            `<div>${stop.address}</div><div style="font-family:monospace;margin-top:3px;">${stop.time}</div></div>`
-          );
-          gmapInfo.open(gmap, marker);
-        });
-        gmapOverlays.push(marker);
-      });
+  function drawPoly(ctx, pts, w, h) {
+    ctx.beginPath();
+    pts.forEach(([lat, lon], i) => {
+      const [x, y] = latLonToXY(lat, lon, w, h);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
+    ctx.stroke();
+  }
 
-    if (hasPoints) gmap.fitBounds(bounds, 44);
+  function drawArrow(ctx, x1, y1, x2, y2, color, size) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size * 0.75, -size * 0.65);
+    ctx.lineTo(-size * 0.4, 0);
+    ctx.lineTo(-size * 0.75, size * 0.65);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawCanvas() {
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h || canvas.classList.contains("hidden")) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
     const ctx = canvas.getContext("2d");
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const dark = isDarkTheme();
     const theme = getThemeColors();
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const pal = dark
+      ? {
+          land: "#131720", grid: "rgba(120,140,170,0.08)", park: "#182823", water: "#0B1E33",
+          waterEdge: "#122E4D", roadCase: "#1B2230", roadCore: "#283244", hwyCore: "#364359",
+          district: "#8B95A8", halo: "rgba(19,23,32,0.88)", routeCase: "#0E121A",
+        }
+      : {
+          land: "#F7F8FA", grid: "rgba(160,170,185,0.16)", park: "#E6EFE8", water: "#D1E2F2",
+          waterEdge: "#BBD2E8", roadCase: "#E1E5EB", roadCore: "#FFFFFF", hwyCore: "#FFFFFF",
+          district: "#7B828E", halo: "rgba(255,255,255,0.92)", routeCase: "#FFFFFF",
+        };
 
-    ctx.fillStyle = theme.sidebar;
+    ctx.fillStyle = pal.land;
     ctx.fillRect(0, 0, w, h);
 
-    // Coordinate grid
-    ctx.strokeStyle = theme.border;
-    ctx.lineWidth = 0.6;
-    ctx.globalAlpha = 0.35;
-    for (let lat = 10.72; lat <= 10.84; lat += 0.02) {
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 0.7;
+    for (let lat = 10.70; lat <= 10.86; lat += 0.01) {
       const [, y] = latLonToXY(lat, MAP_BOUNDS.minLon, w, h);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
-    for (let lon = 106.60; lon <= 106.75; lon += 0.025) {
+    for (let lon = 106.58; lon <= 106.77; lon += 0.012) {
       const [x] = latLonToXY(MAP_BOUNDS.minLat, lon, w, h);
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
     }
-    ctx.globalAlpha = 1;
 
-    // Saigon River
-    const river = [[10.848,106.710],[10.832,106.716],[10.818,106.732],[10.805,106.738],[10.793,106.726],[10.781,106.711],[10.770,106.707],[10.758,106.718],[10.745,106.734],[10.728,106.742],[10.712,106.748]];
-    ctx.beginPath();
-    river.forEach(([lat, lon], i) => {
-      const [x, y] = latLonToXY(lat, lon, w, h);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.22)" : "rgba(59, 130, 246, 0.24)";
-    ctx.lineWidth = 14; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
-
-    // Arterial roads
-    const arterials = [
-      [[10.741,106.613],[10.765,106.645],[10.775,106.698],[10.805,106.726],[10.835,106.745]],
-      [[10.838,106.665],[10.815,106.665],[10.795,106.685],[10.772,106.698],[10.734,106.715]],
-      [[10.802,106.618],[10.795,106.655],[10.785,106.685],[10.776,106.705]],
-    ];
-    ctx.strokeStyle = theme.border; ctx.lineWidth = 2; ctx.globalAlpha = 0.5;
-    arterials.forEach(road => {
+    PARKS.forEach(p => {
+      const [cx, cy] = latLonToXY(p.lat, p.lon, w, h);
+      const [rxPt] = latLonToXY(p.lat, p.lon + p.rx, w, h);
+      const [, ryPt] = latLonToXY(p.lat + p.ry, p.lon, w, h);
       ctx.beginPath();
-      road.forEach(([lat, lon], i) => {
-        const [x, y] = latLonToXY(lat, lon, w, h);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
+      ctx.ellipse(cx, cy, Math.abs(rxPt - cx), Math.abs(cy - ryPt), -0.25, 0, Math.PI * 2);
+      ctx.fillStyle = pal.park;
+      ctx.fill();
     });
 
-    // District labels
-    ctx.globalAlpha = 0.65;
-    ctx.fillStyle = theme.muted;
-    ctx.font = "600 11px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.textAlign = "center";
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = pal.waterEdge; ctx.lineWidth = 15 * Math.pow(cam.zoom, 0.7); drawPoly(ctx, SAIGON_RIVER, w, h);
+    ctx.strokeStyle = pal.water; ctx.lineWidth = 12 * Math.pow(cam.zoom, 0.7); drawPoly(ctx, SAIGON_RIVER, w, h);
+    CANALS.forEach(c => { ctx.strokeStyle = pal.water; ctx.lineWidth = 3.5 * Math.pow(cam.zoom, 0.6); drawPoly(ctx, c, w, h); });
+
+    SECONDARY_ROADS.forEach(r => {
+      ctx.strokeStyle = pal.roadCase; ctx.lineWidth = 3.2; drawPoly(ctx, r, w, h);
+      ctx.strokeStyle = pal.roadCore; ctx.lineWidth = 1.8; drawPoly(ctx, r, w, h);
+    });
+    HIGHWAYS.forEach(r => {
+      ctx.strokeStyle = pal.roadCase; ctx.lineWidth = 5.0; drawPoly(ctx, r, w, h);
+      ctx.strokeStyle = pal.hwyCore; ctx.lineWidth = 3.0; drawPoly(ctx, r, w, h);
+    });
+
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
     HCM_DISTRICTS.forEach(d => {
       const [x, y] = latLonToXY(d.lat, d.lon, w, h);
-      ctx.fillText(d.name, x, y + 17);
+      ctx.font = `${d.major ? "700" : "600"} ${d.major ? 10.5 : 9.5}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = pal.halo; ctx.strokeText(d.name, x, y);
+      ctx.fillStyle = pal.district; ctx.fillText(d.name, x, y);
     });
-    ctx.globalAlpha = 1;
 
-    // Polylines
-    routesData.forEach(group => {
-      const hex = group.color;
-      group.legs.forEach((leg, k) => {
+    // Routes
+    allRoutesData.forEach(group => {
+      const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
+      const isSel = selectedShipper === group.shipper_id;
+      ctx.save();
+      ctx.globalAlpha = isDimmed ? 0.14 : 0.94;
+      group.legs.forEach(leg => {
         const pts = leg.path.map(p => latLonToXY(p[0], p[1], w, h));
         if (pts.length < 2) return;
-        ctx.beginPath();
-        if (pts.length === 2 && routeCheck.checked) {
-          const [x1, y1] = pts[0], [x2, y2] = pts[1];
-          const bend = ((k + group.shipper_id) % 2 === 0 ? 1 : -1) * 16;
-          const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-          const cx = (x1 + x2) / 2 - (dy / len) * bend, cy = (y1 + y2) / 2 + (dx / len) * bend;
-          ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.setLineDash([]);
-        } else {
-          pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-          ctx.setLineDash(pts.length === 2 ? [6, 5] : []);
-        }
-        ctx.strokeStyle = hex;
-        ctx.lineWidth = filterSel.value === "ALL" ? 2.6 : 3.6;
-        ctx.globalAlpha = 0.85;
-        ctx.stroke();
+        const dashed = pts.length === 2 && !routeCheck.checked;
+        ctx.setLineDash(dashed ? [6, 5] : []);
+        ctx.strokeStyle = pal.routeCase; ctx.lineWidth = isSel ? 7.5 : 6;
+        ctx.beginPath(); pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)); ctx.stroke();
+
+        ctx.strokeStyle = group.color; ctx.lineWidth = isSel ? 4.2 : 3.2;
+        ctx.beginPath(); pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
+
+        const mid = Math.floor((pts.length - 1) / 2);
+        drawArrow(ctx, pts[mid][0], pts[mid][1], pts[mid + 1][0], pts[mid + 1][1], pal.routeCase, 7.5);
+        drawArrow(ctx, pts[mid][0], pts[mid][1], pts[mid + 1][0], pts[mid + 1][1], group.color, 5.2);
       });
+      ctx.restore();
     });
 
-    // Badges
-    routesData.forEach(group => {
-      const hex = group.color;
+    // Pill Markers
+    allRoutesData.forEach(group => {
+      const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
       group.stops.forEach(st => {
         const [x, y] = latLonToXY(st.lat, st.lon, w, h);
-        const bw = Math.max(38, st.label.length * 7 + 12), bh = 22;
-        if (hoveredOrderIdx === st.idx) {
-          ctx.beginPath(); ctx.roundRect(x - bw / 2 - 3, y - bh / 2 - 3, bw + 6, bh + 6, 14);
-          ctx.strokeStyle = theme.fg; ctx.lineWidth = 2; ctx.stroke();
+        const bw = Math.max(40, st.label.length * 7 + 12), bh = 22;
+        const isFocus = hoveredOrderIdx === st.idx || highlightedStopId === st.id;
+        ctx.save();
+        ctx.globalAlpha = isDimmed ? 0.2 : 1;
+        if (isFocus) {
+          ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2);
+          ctx.fillStyle = group.color; ctx.globalAlpha = 0.26; ctx.fill();
+          ctx.globalAlpha = 1;
         }
+        ctx.beginPath();
+        ctx.moveTo(x - 5, y + bh / 2 - 2); ctx.lineTo(x + 5, y + bh / 2 - 2); ctx.lineTo(x, y + bh / 2 + 5);
+        ctx.closePath(); ctx.fillStyle = "#FFFFFF"; ctx.fill();
+
         ctx.beginPath(); ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, 11);
-        ctx.fillStyle = hex; ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
+        ctx.fillStyle = group.color; ctx.fill();
+        ctx.lineWidth = isFocus ? 2.6 : 1.8; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
         ctx.fillStyle = "#FFFFFF";
         ctx.font = "700 11px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(st.label, x, y + 0.5);
+        ctx.restore();
       });
     });
 
     if (clickedLatLon) {
       const [tx, ty] = latLonToXY(clickedLatLon.lat, clickedLatLon.lon, w, h);
-      ctx.beginPath(); ctx.arc(tx, ty, 10, 0, Math.PI * 2);
-      ctx.strokeStyle = theme.primary; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.beginPath(); ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(tx, ty, 11, 0, Math.PI * 2);
+      ctx.strokeStyle = theme.primary; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2);
       ctx.fillStyle = theme.primary; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
     }
   }
 
-  function syncFilterOptions() {
-    const prev = filterSel.value || "ALL";
-    const k = state.result ? state.result.num_shippers : 0;
-    let html = `<option value="ALL">Tất cả Shipper (${k})</option>`;
-    for (let i = 1; i <= k; i++) html += `<option value="${i}">Shipper ${i}</option>`;
-    filterSel.innerHTML = html;
-    filterSel.value = prev !== "ALL" && Number(prev) <= k ? prev : "ALL";
+  // ==================== 3-IN-1 SEARCH & GOOGLE MAPS LINK PASTE ====================
+  function hideDropdown() {
+    searchDropdown.classList.add("hidden");
   }
 
-  async function refresh() {
+  function applyPlaceCandidate(item, noteText = "") {
+    hideDropdown();
+    searchInput.value = item.name || item.address;
+    handleMapPick({ lat: item.lat, lon: item.lon }, false, item.address || item.name);
+    if (noteText) showInlineNote(noteText, "ok");
+  }
+
+  function renderSearchDropdown(items) {
+    if (!items.length) {
+      searchDropdown.innerHTML = `<div class="search-empty muted">Không tìm thấy địa điểm tại TP.HCM. Thử dán link Google Maps hoặc click trực tiếp bản đồ.</div>`;
+      searchDropdown.classList.remove("hidden");
+      return;
+    }
+    searchDropdown.innerHTML = items.map((it, idx) => `
+      <button type="button" class="search-item" data-idx="${idx}">
+        <div class="search-item-top">
+          <span class="search-item-name">${escapeHtml(it.name || it.address)}</span>
+          <span class="search-item-src">${escapeHtml(it.source || "TP.HCM")}</span>
+        </div>
+        <div class="search-item-addr muted">${escapeHtml(it.address || "")}</div>
+      </button>
+    `).join("");
+    searchDropdown.classList.remove("hidden");
+
+    searchDropdown.querySelectorAll(".search-item").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const chosen = items[Number(btn.dataset.idx)];
+        if (chosen) applyPlaceCandidate(chosen, `Đã chọn: ${chosen.name || chosen.address}`);
+      });
+    });
+  }
+
+  async function runPlaceSearch(query, autoSelectFirst = false) {
+    const q = String(query || "").trim();
+    if (!q) {
+      hideDropdown();
+      return;
+    }
+
+    // Ưu tiên bóc tức thì 0 ms trên trình duyệt nếu là link Google Maps đầy đủ hoặc tọa độ thô
+    const instant = parseGmapsOrCoordsClient(q);
+    if (instant) {
+      hideDropdown();
+      if (instant.name) {
+        handleMapPick({ lat: instant.lat, lon: instant.lon }, false, instant.name);
+        showInlineNote(`Đã bóc từ Google Maps: ${instant.name}`, "ok");
+      } else {
+        handleMapPick({ lat: instant.lat, lon: instant.lon }, true, null);
+        syncClickMarker(true);
+        showInlineNote(
+          instant.mode === "gmaps_url" ? "Đã bóc tọa độ từ link Google Maps!" : "Đã định vị theo tọa độ!",
+          "ok"
+        );
+      }
+      return;
+    }
+
+    const mySeq = ++searchSeq;
+    try {
+      const resp = await searchAddressOrGmaps(q, 6);
+      if (mySeq !== searchSeq) return;
+      const items = resp.items || [];
+      if (autoSelectFirst && items.length > 0) {
+        const tag = resp.mode === "gmaps_url" ? "Đã bóc tọa độ từ link Google Maps!" : `Đã định vị: ${items[0].name}`;
+        applyPlaceCandidate(items[0], tag);
+      } else {
+        renderSearchDropdown(items);
+      }
+    } catch (err) {
+      if (mySeq !== searchSeq) return;
+      hideDropdown();
+      showInlineNote(err.message || "Không thể tìm địa chỉ.", "err");
+    }
+  }
+
+  searchInput.addEventListener("input", () => {
+    const val = searchInput.value.trim();
+    if (searchTimer) clearTimeout(searchTimer);
+    if (!val) {
+      hideDropdown();
+      return;
+    }
+    if (looksLikeGmapsOrCoords(val)) {
+      runPlaceSearch(val, true);
+      return;
+    }
+    searchTimer = setTimeout(() => runPlaceSearch(val, false), 220);
+  });
+
+  searchInput.addEventListener("paste", () => {
+    setTimeout(() => {
+      const val = searchInput.value.trim();
+      if (looksLikeGmapsOrCoords(val)) {
+        runPlaceSearch(val, true);
+      }
+    }, 30);
+  });
+
+  searchInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runPlaceSearch(searchInput.value, true);
+    } else if (e.key === "Escape") {
+      hideDropdown();
+    }
+  });
+
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".search-wrap")) hideDropdown();
+  });
+
+  addrInput.addEventListener("input", () => {
+    addrWasAutoFilled = false;
+  });
+
+  clearPinBtn.addEventListener("click", clearClickedPin);
+
+  // ==================== REFRESH & THEME SYNC ====================
+  async function refresh(shouldFitBounds = true) {
     if (!state.result) return;
     const mySeq = ++refreshSeq;
-    syncFilterOptions();
-    const chosenShipper = filterSel.value;
+
+    if (!useOfflineCanvas) ensureLeaflet();
+    if (lmap && !useOfflineCanvas) {
+      setTimeout(() => lmap && lmap.invalidateSize(), 40);
+    }
+
+    const k = state.result.num_shippers || 0;
+    if (selectedShipper !== "ALL" && selectedShipper > k) {
+      selectedShipper = "ALL";
+    }
+
     try {
       const resp = await fetchMapRoutes({
         orders: state.result.orders,
         colors: state.result.colors,
-        selected_shipper: chosenShipper,
+        selected_shipper: "ALL",
         draw_routes: routeCheck.checked,
-        api_key: state.apiKey,
+        speed_kmh: state.speedKmh,
       });
       if (mySeq !== refreshSeq) return;
-      routesData = resp.routes || [];
-      if (routesData.length > 0) {
-        gmapsLink.href = routesData[0].google_maps_url || "https://www.google.com/maps";
-        gmapsLink.textContent = `Google Maps (S${routesData[0].shipper_id}) ↗`;
-      }
+      allRoutesData = resp.routes || [];
     } catch {
       if (mySeq !== refreshSeq) return;
-      routesData = [];
+      allRoutesData = [];
     }
 
-    const key = (state.apiKey || "").trim();
-    if (key && !gmapAuthFailed) {
-      banner.classList.add("hidden");
-      try {
-        await loadGoogleMapsSdk(key);
-        showGoogleMode();
-        if (!gmap) {
-          gmap = new window.google.maps.Map(gmapDiv, {
-            center: { lat: 10.7769, lng: 106.7009 },
-            zoom: 12,
-            streetViewControl: false,
-            mapTypeControl: false,
-            fullscreenControl: true,
-          });
-          gmapInfo = new window.google.maps.InfoWindow();
-          gmap.addListener("click", ev => {
-            const pt = { lat: +ev.latLng.lat().toFixed(5), lon: +ev.latLng.lng().toFixed(5) };
-            clickedLatLon = pt;
-            if (gmapClickMarker) gmapClickMarker.setMap(null);
-            gmapClickMarker = new window.google.maps.Marker({ position: ev.latLng, map: gmap });
-            onSelectCoord(pt);
-          });
-        }
-        renderGoogleMap();
-        return;
-      } catch (err) {
-        banner.textContent = err.message;
-        banner.classList.remove("hidden");
-      }
+    updateModePill();
+    updateGmapsHeaderLink();
+    renderInspectorList();
+    if (useOfflineCanvas) {
+      if (shouldFitBounds) fitOfflineCanvasToSelection();
+      drawCanvas();
+    } else {
+      renderLeafletData(shouldFitBounds);
     }
-    showCanvasMode();
-    drawCanvas();
   }
 
-  // Canvas fallback mouse interactions
-  canvas.addEventListener("mousemove", e => {
+  function syncTheme() {
+    if (lmap && window.L) {
+      if (tileLayer) lmap.removeLayer(tileLayer);
+      tileErrorCount = 0;
+      tileLayer = buildTileLayer().addTo(lmap);
+      if (!useOfflineCanvas) renderLeafletData(false);
+    }
+    if (useOfflineCanvas) drawCanvas();
+  }
+
+  function resize() {
+    if (lmap && !useOfflineCanvas) lmap.invalidateSize();
+    if (useOfflineCanvas) drawCanvas();
+  }
+
+  // ==================== CONTROLS & CANVAS INTERACTIONS ====================
+  document.getElementById("mapZoomInBtn").addEventListener("click", () => {
+    if (useOfflineCanvas) {
+      cam.zoom = Math.min(3.5, cam.zoom * 1.28);
+      drawCanvas();
+    } else if (lmap) {
+      lmap.zoomIn();
+    }
+  });
+  document.getElementById("mapZoomOutBtn").addEventListener("click", () => {
+    if (useOfflineCanvas) {
+      cam.zoom = Math.max(0.85, cam.zoom * 0.78);
+      drawCanvas();
+    } else if (lmap) {
+      lmap.zoomOut();
+    }
+  });
+  document.getElementById("mapFitBtn").addEventListener("click", () => selectShipper("ALL", true));
+  showAllBtn.addEventListener("click", () => selectShipper("ALL", true));
+  routeCheck.addEventListener("change", () => refresh(false));
+
+  // Offline Canvas pan/zoom/hover/click
+  canvas.addEventListener("pointerdown", e => {
+    isPanning = true; panMoved = false;
+    panLastX = e.clientX; panLastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", e => {
     const r = canvas.getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (isPanning) {
+      const dx = e.clientX - panLastX, dy = e.clientY - panLastY;
+      if (Math.hypot(dx, dy) > 3) panMoved = true;
+      panLastX = e.clientX; panLastY = e.clientY;
+      const spanLon = (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon) / cam.zoom;
+      const spanLat = (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) / cam.zoom;
+      cam.cx -= (dx / r.width) * spanLon;
+      cam.cy += (dy / r.height) * spanLat;
+      drawCanvas();
+      return;
+    }
     let found = null;
-    for (const g of routesData) {
+    for (const g of allRoutesData) {
       for (const st of g.stops) {
         const [x, y] = latLonToXY(st.lat, st.lon, r.width, r.height);
-        if (Math.abs(mx - x) <= 22 && Math.abs(my - y) <= 14) {
+        if (Math.abs(mx - x) <= 23 && Math.abs(my - y) <= 15) {
           found = { ...st, shipper_id: g.shipper_id, color: g.color };
           break;
         }
@@ -409,33 +988,49 @@ export function createMapView(state, onSelectCoord) {
     if (nh !== hoveredOrderIdx) { hoveredOrderIdx = nh; drawCanvas(); }
     if (found) {
       tooltip.innerHTML = `<div style="font-weight:650;color:${found.color};">${escapeHtml(found.id)} · Shipper ${found.shipper_id} (Chặng ${found.step})</div><div class="muted">${escapeHtml(found.address)}</div><div class="mono">${escapeHtml(found.time)}</div>`;
-      tooltip.style.left = `${Math.min(r.width - 230, mx + 12)}px`;
+      tooltip.style.left = `${Math.min(r.width - 236, mx + 12)}px`;
       tooltip.style.top = `${Math.max(8, my - 12)}px`;
       tooltip.classList.remove("hidden");
     } else {
       tooltip.classList.add("hidden");
     }
   });
-  canvas.addEventListener("mouseleave", () => {
+  canvas.addEventListener("pointerup", e => {
+    if (!isPanning) return;
+    isPanning = false;
+    if (!panMoved) {
+      const r = canvas.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      for (const g of allRoutesData) {
+        for (const st of g.stops) {
+          const [x, y] = latLonToXY(st.lat, st.lon, r.width, r.height);
+          if (Math.abs(mx - x) <= 23 && Math.abs(my - y) <= 15) {
+            selectShipper(selectedShipper === g.shipper_id ? "ALL" : g.shipper_id, true);
+            return;
+          }
+        }
+      }
+      const pt = xyToLatLon(mx, my, r.width, r.height);
+      handleMapPick(pt, true);
+    }
+  });
+  canvas.addEventListener("pointerleave", () => {
     hoveredOrderIdx = -1;
     tooltip.classList.add("hidden");
     drawCanvas();
   });
-  canvas.addEventListener("click", e => {
-    const r = canvas.getBoundingClientRect();
-    clickedLatLon = xyToLatLon(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
-    onSelectCoord(clickedLatLon);
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    cam.zoom = Math.max(0.85, Math.min(3.5, cam.zoom * (e.deltaY < 0 ? 1.18 : 0.85)));
     drawCanvas();
-  });
-
-  filterSel.addEventListener("change", refresh);
-  routeCheck.addEventListener("change", refresh);
-  styleSel.addEventListener("change", () => { if (gmap) renderGoogleMap(); });
+  }, { passive: false });
 
   return {
     refresh,
     drawCanvas,
-    resetAuthFlag: () => { gmapAuthFailed = false; },
+    syncTheme,
+    resize,
+    clearClickedPin,
     getClickedCoord: () => clickedLatLon,
   };
 }

@@ -265,3 +265,56 @@ def test_api_solve_and_routes_offline_google_fallback(base_url: str, monkeypatch
     )
     assert r_map.status_code == 200
     assert len(r_map.json()["routes"]) == 1
+
+
+def test_geocoding_3_in_1_and_local_leaflet_bundle(base_url: str, monkeypatch):
+    """Kiểm thử nhập đơn 3-trong-1 (tìm địa chỉ TP.HCM, bóc link Google Maps, reverse geocode) & Leaflet cục bộ."""
+    from services import geocoding_service
+
+    geocoding_service.clear_geocoding_cache()
+
+    # 1. Xác minh thư viện Leaflet được đóng gói cục bộ (0 phụ thuộc CDN)
+    assert requests.get(f"{base_url}/vendor/leaflet/leaflet.js", timeout=5).status_code == 200
+    assert requests.get(f"{base_url}/vendor/leaflet/leaflet.css", timeout=5).status_code == 200
+
+    # 2. Giả lập mất mạng Nominatim -> vẫn tìm được từ điển địa danh TP.HCM & reverse quận gần nhất
+    orig_get = requests.get
+
+    def _offline_get(url, *args, **kwargs):
+        if "nominatim.openstreetmap.org" in str(url):
+            raise requests.ConnectionError("Simulated offline Nominatim")
+        return orig_get(url, *args, **kwargs)
+
+    monkeypatch.setattr(geocoding_service.requests, "get", _offline_get)
+
+    r_search = requests.get(f"{base_url}/api/geocode/search", params={"q": "Bitexco"}, timeout=5)
+    assert r_search.status_code == 200
+    items = r_search.json()["items"]
+    assert len(items) >= 1
+    assert abs(items[0]["lat"] - 10.7717) < 0.01
+
+    # 3. Dán link Google Maps đầy đủ có tọa độ ghim chính xác !3d...!4d...
+    gmaps_url = (
+        "https://www.google.com/maps/place/Bitexco+Financial+Tower/"
+        "@10.770000,106.700000,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d10.771700!4d106.704400"
+    )
+    r_gmaps = requests.post(f"{base_url}/api/geocode/parse-gmaps", json={"url": gmaps_url}, timeout=5)
+    assert r_gmaps.status_code == 200
+    parsed = r_gmaps.json()
+    assert parsed["name"] == "Bitexco Financial Tower"
+    assert abs(parsed["lat"] - 10.7717) < 1e-4
+    assert abs(parsed["lon"] - 106.7044) < 1e-4
+
+    # Link Google Maps cũng tự nhận diện ngay qua /api/geocode/search
+    r_search_url = requests.get(f"{base_url}/api/geocode/search", params={"q": gmaps_url}, timeout=5)
+    assert r_search_url.status_code == 200
+    assert r_search_url.json()["mode"] == "gmaps_url"
+    assert abs(r_search_url.json()["items"][0]["lat"] - 10.7717) < 1e-4
+
+    # Link rác không có tọa độ -> trả 400
+    assert requests.post(f"{base_url}/api/geocode/parse-gmaps", json={"url": "https://example.com"}, timeout=5).status_code == 400
+
+    # 4. Reverse Geocoding (offline fallback trả đúng Quận 1 gần Chợ Bến Thành)
+    r_rev = requests.get(f"{base_url}/api/geocode/reverse", params={"lat": 10.7725, "lon": 106.6980}, timeout=5)
+    assert r_rev.status_code == 200
+    assert "Quận 1" in r_rev.json()["address"]

@@ -1,4 +1,4 @@
-"""Dịch vụ định tuyến Google Routes API + dự phòng Haversine x1.3 (thuần Python, không phụ thuộc Streamlit)."""
+"""Dịch vụ định tuyến OSRM miễn phí (0 API Key) + dự phòng Haversine x1.3 (và giữ tương thích Google Routes)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import requests
 from config import GOOGLE_MATRIX_MAX_ORDERS, ROAD_DETOUR_FACTOR
 from core.models import Order
 
+_OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving/{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}"
 _GOOGLE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 _GOOGLE_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
@@ -184,19 +185,27 @@ def get_route_geometry(
     lon1: float,
     lat2: float,
     lon2: float,
-    use_google: bool = True,
+    use_google: bool = False,
     api_key: str = "",
-    timeout_sec: float = 6.0,
+    timeout_sec: float = 4.5,
+    use_osrm: bool = False,
 ) -> tuple[float, list[list[float]], str]:
-    """Lấy quãng đường (km) và đường polyline [[lat, lon], ...] cho 1 chặng giao trên bản đồ."""
+    """Lấy quãng đường (km) và đường polyline [[lat, lon], ...] cho 1 chặng giao trên bản đồ.
+
+    Ưu tiên:
+      1) Google Routes API nếu truyền `use_google=True` và có `api_key`
+      2) OSRM Public API miễn phí (0 API Key) nếu `use_osrm=True`
+      3) Dự phòng Haversine x1.3 khi mất mạng / tắt định tuyến phố
+    """
     clean_key = (api_key or "").strip()
     can_call_google = bool(use_google and clean_key)
+    mode = "google" if can_call_google else ("osrm" if use_osrm else "haversine")
     cache_key = (
         round(lat1, 5),
         round(lon1, 5),
         round(lat2, 5),
         round(lon2, 5),
-        can_call_google,
+        mode,
         _key_fingerprint(clean_key) if can_call_google else "",
     )
     if cache_key in _ROUTE_CACHE:
@@ -206,9 +215,38 @@ def get_route_geometry(
     fallback_dist = haversine_km(lat1, lon1, lat2, lon2) * ROAD_DETOUR_FACTOR
     fallback_pts = [[lat1, lon1], [lat2, lon2]]
 
-    if not can_call_google:
+    if mode == "haversine":
         _ROUTE_CACHE[cache_key] = (fallback_dist, fallback_pts, "Haversine")
         return fallback_dist, [pt[:] for pt in fallback_pts], "Haversine"
+
+    if mode == "osrm":
+        try:
+            url = _OSRM_ROUTE_URL.format(lon1=lon1, lat1=lat1, lon2=lon2, lat2=lat2)
+            resp = requests.get(
+                url,
+                params={"overview": "full", "geometries": "polyline"},
+                headers={"User-Agent": "DoAn_ToMauDoThi_TPHCM/2.0"},
+                timeout=timeout_sec,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            routes = data.get("routes") or []
+            if not routes:
+                raise ValueError("OSRM không trả về tuyến.")
+            route0 = routes[0]
+            encoded = route0.get("geometry", "")
+            pts = decode_google_polyline(encoded) if encoded else fallback_pts
+            if len(pts) < 2:
+                pts = fallback_pts
+            dist_km = (
+                float(route0["distance"]) / 1000.0
+                if "distance" in route0
+                else fallback_dist
+            )
+            _ROUTE_CACHE[cache_key] = (dist_km, pts, "OSRM")
+            return dist_km, [pt[:] for pt in pts], "OSRM"
+        except Exception:
+            return fallback_dist, fallback_pts, "Haversine"
 
     payload = {
         "origin": {"location": {"latLng": {"latitude": lat1, "longitude": lon1}}},

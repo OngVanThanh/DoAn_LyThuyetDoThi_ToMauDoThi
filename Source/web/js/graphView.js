@@ -1,6 +1,6 @@
 /** Tab 1: Đồ thị xung đột kéo thả + Chạy từng bước Welsh-Powell + Lịch trình Shipper + Bảng bậc đỉnh. */
 
-import { escapeHtml, getThemeColors } from "./api.js";
+import { escapeHtml, getThemeColors } from "./api.js?v=3";
 
 const PYVIS_MAX_ORDERS = 60;
 

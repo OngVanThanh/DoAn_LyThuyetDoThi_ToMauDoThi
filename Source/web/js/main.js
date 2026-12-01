@@ -10,11 +10,11 @@ import {
   runScaleBenchmark,
   solveSchedule,
   uploadOrdersFile,
-} from "./api.js";
-import { createChartsView } from "./chartsView.js?v=2";
-import { createEditorView } from "./editorView.js";
-import { createGraphView } from "./graphView.js";
-import { createMapView } from "./mapView.js?v=2";
+} from "./api.js?v=3";
+import { createChartsView } from "./chartsView.js?v=3";
+import { createEditorView } from "./editorView.js?v=2";
+import { createGraphView } from "./graphView.js?v=2";
+import { createMapView } from "./mapView.js?v=4";
 
 const TAB_META = {
   tab1: { eyebrow: "01 · Đồ thị & Lịch trình", title: "Phân bổ Shipper TP.HCM" },
@@ -31,9 +31,6 @@ const state = {
   speedKmh: 25,
   serviceMin: 5,
   algorithm: "welsh_powell",
-  useGoogle: true,
-  apiKey: "",
-  googleMatrixMaxOrders: 25,
   result: null,
   lastScaleBenchmark: null,
 };
@@ -72,25 +69,6 @@ function setDrawerOpen(open) {
   document.getElementById("drawerBackdrop").classList.toggle("open", open);
 }
 
-function updateApiKeyHint() {
-  const hint = document.getElementById("apiKeyStatus");
-  const useCheck = document.getElementById("useGoogleCheck");
-  const hasKey = Boolean(state.apiKey.trim());
-  const tooMany = state.orders.length > state.googleMatrixMaxOrders;
-
-  if (hasKey && !tooMany) {
-    hint.textContent = "✅ Đã sẵn sàng Google Maps JS & Routes API";
-    hint.style.color = "var(--success)";
-  } else if (hasKey && tooMany) {
-    hint.textContent = `ℹ️ N = ${state.orders.length} > ${state.googleMatrixMaxOrders}: tự chuyển Haversine × 1.3`;
-    hint.style.color = "var(--warning)";
-  } else {
-    hint.textContent = "Chưa nhập Key — dùng dự phòng Haversine & Bản đồ vector";
-    hint.style.color = "var(--muted)";
-  }
-  useCheck.disabled = !hasKey || tooMany;
-}
-
 function renderKPIs() {
   const res = state.result;
   if (!res) return;
@@ -126,14 +104,12 @@ async function runSolve(resetGraphLayout = false, silentError = false) {
   const mySeq = ++solveSeq;
   setLoading(true);
   try {
-    updateApiKeyHint();
     const res = await solveSchedule({
       orders: state.orders,
       speed_kmh: state.speedKmh,
       service_min: state.serviceMin,
       algorithm: state.algorithm,
-      use_google: state.useGoogle,
-      api_key: state.apiKey,
+      use_google: false,
     });
     if (mySeq !== solveSeq) return; // Chống ghi đè khi kéo slider nhanh
     state.result = res;
@@ -141,7 +117,7 @@ async function runSolve(resetGraphLayout = false, silentError = false) {
     renderKPIs();
     graphView.update(resetGraphLayout);
     editorView.render();
-    if (state.activeTab === "tab2") await mapView.refresh();
+    if (state.activeTab === "tab2") await mapView.refresh(resetGraphLayout);
     if (state.activeTab === "tab4") chartsView.render();
   } catch (err) {
     if (!silentError) showToast(err.message || "Lỗi xử lý dữ liệu từ server.", "err");
@@ -250,29 +226,13 @@ function bindGlobalEvents() {
     const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
     html.setAttribute("data-theme", next);
     if (state.activeTab === "tab1") graphView.draw();
-    if (state.activeTab === "tab2") mapView.drawCanvas();
+    mapView.syncTheme();
     if (state.activeTab === "tab4") chartsView.drawAll();
   });
 
   // Tabs
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-  });
-
-  // Google Maps API Key
-  const keyInput = document.getElementById("googleApiKeyInput");
-  keyInput.addEventListener("change", () => {
-    const nextKey = keyInput.value.trim();
-    if (nextKey !== state.apiKey) {
-      state.apiKey = nextKey;
-      mapView.resetAuthFlag();
-      updateApiKeyHint();
-      runSolve(false).catch(() => {});
-    }
-  });
-  document.getElementById("useGoogleCheck").addEventListener("change", e => {
-    state.useGoogle = e.target.checked;
-    runSolve(false).catch(() => {});
   });
 
   // Data sources
@@ -353,11 +313,6 @@ function bindGlobalEvents() {
     runSolve(false).catch(() => {});
   });
   document.getElementById("runColoringBtn").addEventListener("click", async () => {
-    const nextKey = keyInput.value.trim();
-    if (nextKey !== state.apiKey) {
-      state.apiKey = nextKey;
-      mapView.resetAuthFlag();
-    }
     try {
       await runSolve(false);
       setDrawerOpen(false);
@@ -374,8 +329,7 @@ function bindGlobalEvents() {
         colors: state.result.colors,
         speed_kmh: state.speedKmh,
         service_min: state.serviceMin,
-        use_google: state.useGoogle,
-        api_key: state.apiKey,
+        use_google: false,
       });
       showToast("Đã tải file lịch trình Excel (.xlsx).");
     } catch (err) {
@@ -442,6 +396,8 @@ function bindGlobalEvents() {
     try {
       await runSolve(true, true);
       document.getElementById("addOrderAddr").value = "";
+      document.getElementById("mapPlaceSearch").value = "";
+      mapView.clearClickedPin();
       msg.className = "inline-msg ok";
       msg.textContent = `Đã thêm ${newRow.id}!`;
       setTimeout(() => msg.classList.add("hidden"), 2500);
@@ -455,7 +411,7 @@ function bindGlobalEvents() {
   // ResizeObserver for crisp canvases
   const ro = new ResizeObserver(() => {
     if (state.activeTab === "tab1") graphView.relayout();
-    if (state.activeTab === "tab2") mapView.drawCanvas();
+    if (state.activeTab === "tab2") mapView.resize();
     if (state.activeTab === "tab4") chartsView.drawAll();
   });
   ["graphContainer", "mapContainer", "algoChartContainer", "trafficChartContainer"].forEach(id => {
@@ -491,13 +447,7 @@ async function boot() {
   chartsView = createChartsView(state);
 
   bindGlobalEvents();
-
-  const cfg = await fetchConfig();
-  state.googleMatrixMaxOrders = cfg.google_matrix_max_orders || 25;
-  if (cfg.env_google_api_key) {
-    state.apiKey = cfg.env_google_api_key;
-    document.getElementById("googleApiKeyInput").value = cfg.env_google_api_key;
-  }
+  await fetchConfig();
   await loadSampleAndSolve();
 }
 

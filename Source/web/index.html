@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Phân bổ Shipper TP.HCM — Tô màu Đồ thị</title>
-  <link rel="stylesheet" href="/styles.css?v=3" />
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body>
   <!-- ==================== FULL SINGLE-SCREEN SHELL (100vh) ==================== -->
@@ -158,50 +159,85 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 2: LIVE MAP TP.HCM (GOOGLE MAPS + FALLBACK) ==================== -->
-        <section id="tab2" class="tab-panel tab2-layout hidden">
-          <div class="apple-card panel-col map-card">
-            <div class="card-header">
-              <div class="card-title-wrap">
-                <div class="card-title">Bản đồ Trực tuyến TP.HCM</div>
-                <div id="mapSubtitle" class="card-sub">Click trực tiếp lên bản đồ để tự động điền tọa độ thêm đơn</div>
-              </div>
-              <div class="btn-row">
-                <select id="mapShipperFilter" class="pill-select"></select>
-                <select id="mapStyleSelect" class="pill-select">
-                  <option value="apple">Apple Sáng</option>
-                  <option value="roadmap">Google Chuẩn</option>
-                  <option value="hybrid">Vệ tinh</option>
-                </select>
-                <label class="pill-check">
-                  <input id="mapCurvedRouteCheck" type="checkbox" checked />
-                  <span>Tuyến phố</span>
-                </label>
-                <a id="openGmapsDirLink" href="https://www.google.com/maps" target="_blank" rel="noopener" class="pill-btn link-btn">
-                  Google Maps ↗
-                </a>
-              </div>
-            </div>
-            <div id="mapContainer" class="canvas-wrap">
-              <!-- Real Google Maps JS API mounts here when API key is available -->
-              <div id="googleMapDiv" class="full-canvas hidden"></div>
-              <!-- Offline / No-Key crisp HCMC Vector Map Canvas -->
-              <canvas id="mapCanvas" class="full-canvas crosshair"></canvas>
+        <!-- ==================== TAB 2: LIVE MAP TP.HCM (DESKTOP 2 CỘT · TỐI GIẢN · OSRM) ==================== -->
+        <section id="tab2" class="tab-panel tab2-split hidden">
+          <!-- Left (~72%): Full-Bleed Minimalist Map (Leaflet Carto Positron/Dark + Offline Vector Fallback) -->
+          <div class="apple-card map-stage-card">
+            <div id="mapContainer" class="map-stage">
+              <div id="leafletMapDiv" class="full-canvas"></div>
+              <canvas id="mapCanvas" class="full-canvas crosshair hidden"></canvas>
               <div id="mapTooltip" class="floating-tooltip hidden"></div>
+
+              <!-- Floating Top-Left: Strictly 1 Minimalist Mode pill + OSRM Street Toggle -->
+              <div class="map-float-tl">
+                <span id="mapModePill" class="map-mode-pill">Bản đồ Tối giản · TP.HCM</span>
+                <label class="pill-check map-float-check">
+                  <input id="mapCurvedRouteCheck" type="checkbox" checked />
+                  <span>Bám phố OSRM</span>
+                </label>
+              </div>
+
+              <!-- Floating Bottom-Right: Custom Minimalist Zoom & Fit HUD -->
+              <div class="map-zoom-hud">
+                <button id="mapZoomInBtn" type="button" title="Phóng to" aria-label="Phóng to">+</button>
+                <button id="mapZoomOutBtn" type="button" title="Thu nhỏ" aria-label="Thu nhỏ">−</button>
+                <button id="mapFitBtn" type="button" title="Toàn cảnh TP.HCM" aria-label="Toàn cảnh TP.HCM">⌖</button>
+              </div>
+
               <div id="mapAuthBanner" class="map-banner hidden"></div>
             </div>
           </div>
 
-          <!-- Single-row Quick-Add Bar -->
-          <div class="apple-card quick-add-bar">
-            <input id="clickedCoordInput" type="text" class="pill-input mono coord-in" placeholder="Click bản đồ hoặc nhập lat, lon" title="Tọa độ vĩ độ, kinh độ TP.HCM" />
-            <input id="addOrderAddr" type="text" class="pill-input flex-1" placeholder="Địa chỉ mới (VD: Vincom Đồng Khởi, Q1)" />
-            <input id="addOrderStart" type="text" class="pill-input mono time-in" value="08:45" title="Giờ bắt đầu" />
-            <span class="muted">–</span>
-            <input id="addOrderEnd" type="text" class="pill-input mono time-in" value="09:15" title="Giờ kết thúc" />
-            <button id="addOrderMapBtn" type="button" class="pill-btn primary">+ Thêm đơn</button>
-            <span id="addOrderMsg" class="inline-msg hidden"></span>
-          </div>
+          <!-- Right (328px): 2-Way Synced Shipper Inspector + 3-in-1 Add Order Panel -->
+          <aside class="map-inspector">
+            <div class="apple-card panel-col inspector-routes">
+              <div class="card-header">
+                <div class="card-title-wrap">
+                  <div class="card-title">Điều phối Shipper</div>
+                  <div id="mapSubtitle" class="card-sub">Click chọn tuyến · Di chuột sáng ghim</div>
+                </div>
+                <div class="btn-row">
+                  <button id="mapShowAllBtn" type="button" class="pill-btn">Tất cả</button>
+                  <a id="openGmapsDirLink" href="https://www.google.com/maps" target="_blank" rel="noopener" class="pill-btn link-btn">
+                    Google Maps ↗
+                  </a>
+                </div>
+              </div>
+              <div id="mapShipperList" class="scroll-body inspector-list"></div>
+            </div>
+
+            <div class="apple-card inspector-add">
+              <div class="inspector-add-head">
+                <span class="card-title" style="font-size:13px;">Thêm đơn mới (3-trong-1)</span>
+                <button id="clearMapPinBtn" type="button" class="link-clear hidden">Xóa ghim</button>
+              </div>
+
+              <div class="search-wrap">
+                <input id="mapPlaceSearch" type="text" class="full-input" autocomplete="off"
+                  placeholder="Tìm địa chỉ TP.HCM hoặc dán link Google Maps…" />
+                <div id="mapSearchResults" class="search-dropdown hidden"></div>
+              </div>
+
+              <input id="clickedCoordInput" type="text" class="full-input mono"
+                placeholder="Click bản đồ hoặc nhập tọa độ lat, lon" title="Tọa độ vĩ độ, kinh độ TP.HCM" />
+              <input id="addOrderAddr" type="text" class="full-input"
+                placeholder="Địa chỉ giao (tự gợi ý khi click bản đồ)" />
+
+              <div class="time-pair-row">
+                <label class="time-pill-box">
+                  <span class="muted">Từ</span>
+                  <input id="addOrderStart" type="text" class="mono" value="08:45" title="Giờ bắt đầu" />
+                </label>
+                <label class="time-pill-box">
+                  <span class="muted">Đến</span>
+                  <input id="addOrderEnd" type="text" class="mono" value="09:15" title="Giờ kết thúc" />
+                </label>
+              </div>
+
+              <button id="addOrderMapBtn" type="button" class="pill-btn primary full-w">+ Thêm đơn &amp; Tô màu lại</button>
+              <div id="addOrderMsg" class="inline-msg hidden"></div>
+            </div>
+          </aside>
         </section>
 
         <!-- ==================== TAB 3: DATA EDITOR ==================== -->
@@ -342,7 +378,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           <div>
             <div class="nav-title">2. Live Map TP.HCM</div>
-            <div class="nav-desc">Google Maps · Routes · Click thêm đơn</div>
+            <div class="nav-desc">Bản đồ Tối giản · OSRM · Nhập 3-trong-1</div>
           </div>
         </button>
         <button type="button" data-tab="tab3" class="tab-btn nav-item">
@@ -359,19 +395,6 @@
             <div class="nav-desc">Biểu đồ thuật toán &amp; kẹt xe TP.HCM</div>
           </div>
         </button>
-      </section>
-
-      <!-- Google Maps Platform Config (Phương án B) -->
-      <section class="drawer-sec">
-        <div class="sec-label">Google Maps API (Phương án B)</div>
-        <div class="setting-box">
-          <input id="googleApiKeyInput" type="password" class="full-input" placeholder="Dán GOOGLE_MAPS_API_KEY hoặc dùng .env" />
-          <div id="apiKeyStatus" class="hint-text">Chưa nhập Key — dùng dự phòng Haversine &amp; Bản đồ vector</div>
-          <label class="check-row">
-            <input id="useGoogleCheck" type="checkbox" checked />
-            <span>Dùng Google Routes API (N ≤ 25)</span>
-          </label>
-        </div>
       </section>
 
       <!-- Data Source -->
@@ -463,6 +486,7 @@
   <!-- Global Apple Toast -->
   <div id="globalToast" class="global-toast hidden" role="status"></div>
 
-  <script type="module" src="/js/main.js?v=4"></script>
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/js/main.js?v=6"></script>
 </body>
 </html>

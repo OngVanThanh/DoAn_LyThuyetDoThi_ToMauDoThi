@@ -1,6 +1,6 @@
 /** Tab 3: Trình chỉnh sửa bảng dữ liệu đơn hàng kết nối kiểm tra biên Python. */
 
-import { escapeHtml, saveOrdersCsv } from "./api.js";
+import { escapeHtml, saveOrdersCsv } from "./api.js?v=3";
 
 export function createEditorView(state, onApplyOrders, onResetSample, nextUniqueOrderId) {
   const tbody = document.getElementById("dataEditorBody");

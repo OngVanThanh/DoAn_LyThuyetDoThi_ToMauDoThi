@@ -98,6 +98,28 @@ export function fetchMapRoutes(payload) {
   });
 }
 
+export function searchAddressOrGmaps(query, limit = 6) {
+  const qs = new URLSearchParams({ q: String(query || ""), limit: String(limit) });
+  return requestJson(`/api/geocode/search?${qs.toString()}`, {}, 10000);
+}
+
+export function reverseGeocodeCoord(lat, lon) {
+  const qs = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+  return requestJson(`/api/geocode/reverse?${qs.toString()}`, {}, 8000);
+}
+
+export function parseGoogleMapsUrlApi(url) {
+  return requestJson(
+    "/api/geocode/parse-gmaps",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    },
+    10000
+  );
+}
+
 export async function downloadExcelSchedule(payload) {
   const resp = await fetchWithTimeout(
     "/api/export/excel",
