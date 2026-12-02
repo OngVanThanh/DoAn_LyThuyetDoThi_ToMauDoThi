@@ -87,8 +87,7 @@ function renderKPIs() {
     ? `Clique ω(G) = ${lb}`
     : `Tiết kiệm ~${saved}% vs Greedy`;
 
-  document.getElementById("kpiTime").textContent = `${res.elapsed_ms.toFixed(2)} ms`;
-  document.getElementById("routeSourceBadge").textContent = res.route_source;
+  
   document.getElementById("kpiAlgoSub").textContent = {
     welsh_powell: "Welsh-Powell",
     dsatur: "DSATUR",
@@ -210,7 +209,7 @@ function parseCoordInput(text) {
 function bindGlobalEvents() {
   // Drawer open/close
   document.getElementById("openMenuBtn").addEventListener("click", () => setDrawerOpen(!state.drawerOpen));
-  document.getElementById("openMenuPillBtn").addEventListener("click", () => setDrawerOpen(true));
+  
   document.getElementById("closeMenuBtn").addEventListener("click", () => setDrawerOpen(false));
   document.getElementById("drawerBackdrop").addEventListener("click", () => setDrawerOpen(false));
   window.addEventListener("keydown", e => {
