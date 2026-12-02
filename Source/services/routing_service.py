@@ -287,9 +287,26 @@ def get_route_geometry(
         return fallback_dist, fallback_pts, "Haversine"
 
 
-def build_google_maps_dir_url(orders_in_shift: Iterable[Order]) -> str:
+def build_google_maps_dir_url(
+    orders_in_shift: Iterable[Order],
+    depot: tuple[float, float] | None = None,
+) -> str:
     """Tạo liên kết Google Maps Directions chính thống cho lộ trình của 1 Shipper."""
     items = list(orders_in_shift)
+    if depot is not None:
+        d_lat, d_lon = float(depot[0]), float(depot[1])
+        if not items:
+            return f"https://www.google.com/maps/search/?api=1&query={d_lat:.6f},{d_lon:.6f}"
+        depot_params: dict[str, str] = {
+            "api": "1",
+            "origin": f"{d_lat:.6f},{d_lon:.6f}",
+            "destination": f"{items[-1].lat:.6f},{items[-1].lon:.6f}",
+            "travelmode": "driving",
+        }
+        if len(items) > 1:
+            middle = items[:-1][:9]  # Google Maps URL hỗ trợ tối đa 9 điểm dừng trung gian
+            depot_params["waypoints"] = "|".join(f"{o.lat:.6f},{o.lon:.6f}" for o in middle)
+        return f"https://www.google.com/maps/dir/?{urlencode(depot_params)}"
     if not items:
         return "https://www.google.com/maps"
     if len(items) == 1:

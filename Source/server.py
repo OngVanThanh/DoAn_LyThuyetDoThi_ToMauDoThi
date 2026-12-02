@@ -17,6 +17,9 @@ from starlette.staticfiles import StaticFiles
 
 from config import (
     DEFAULT_SERVICE_MIN,
+    DEPOT_ADDRESS,
+    DEPOT_COORD,
+    DEPOT_NAME,
     DEFAULT_SPEED_KMH,
     GOOGLE_MATRIX_MAX_ORDERS,
     HCM_CENTER,
@@ -228,7 +231,7 @@ async def api_generate_orders(request: Request) -> JSONResponse:
     if err_resp is not None:
         return err_resp
     try:
-        n = max(5, min(500, int(body.get("n", 40))))
+        n = max(1, min(500, int(body.get("n", 40))))
         seed = int(body.get("seed", 42))
     except (TypeError, ValueError):
         return JSONResponse({"errors": ["Số lượng đơn (n) và seed phải là số nguyên."]}, status_code=400)
@@ -363,7 +366,8 @@ async def api_solve(request: Request) -> JSONResponse:
                 "color": get_shipper_color(sid),
                 "start": stops[0]["start"],
                 "end": stops[-1]["end"],
-                "google_maps_url": build_google_maps_dir_url([o for _, o in shift]),
+                "google_maps_url": build_google_maps_dir_url([o for _, o in shift], depot=DEPOT_COORD),
+                "depot": {"name": DEPOT_NAME, "address": DEPOT_ADDRESS, "lat": DEPOT_COORD[0], "lon": DEPOT_COORD[1]},
                 "stops": stops,
             }
         )
@@ -438,13 +442,15 @@ async def api_map_routes(request: Request) -> JSONResponse:
         shift = sorted(groups[sid], key=lambda pair: (pair[1].start_min, pair[1].id))
         legs = []
         total_km = 0.0
-        for k in range(len(shift) - 1):
-            o1, o2 = shift[k][1], shift[k + 1][1]
+        waypoints = [(DEPOT_NAME, DEPOT_COORD[0], DEPOT_COORD[1])] + [(o.id, o.lat, o.lon) for _, o in shift]
+        for k in range(len(waypoints) - 1):
+            from_id, lat1, lon1 = waypoints[k]
+            to_id, lat2, lon2 = waypoints[k + 1]
             dist_km, pts, src = get_route_geometry(
-                o1.lat,
-                o1.lon,
-                o2.lat,
-                o2.lon,
+                lat1,
+                lon1,
+                lat2,
+                lon2,
                 use_google=allow_google_legs,
                 api_key=api_key,
                 use_osrm=allow_osrm_legs,
@@ -453,8 +459,8 @@ async def api_map_routes(request: Request) -> JSONResponse:
             leg_min = round((dist_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
             legs.append(
                 {
-                    "from_id": o1.id,
-                    "to_id": o2.id,
+                    "from_id": from_id,
+                    "to_id": to_id,
                     "dist_km": round(dist_km, 2),
                     "travel_min": leg_min,
                     "source": src,
@@ -463,7 +469,7 @@ async def api_map_routes(request: Request) -> JSONResponse:
             )
         stops = []
         for step, (idx, o) in enumerate(shift, start=1):
-            leg_info = legs[step - 2] if step > 1 else None
+            leg_info = legs[step - 1] if step - 1 < len(legs) else None
             stops.append(
                 {
                     "step": step,
@@ -488,7 +494,8 @@ async def api_map_routes(request: Request) -> JSONResponse:
                 "window": window_str,
                 "total_km": round(total_km, 2),
                 "total_travel_min": total_min,
-                "google_maps_url": build_google_maps_dir_url([o for _, o in shift]),
+                "google_maps_url": build_google_maps_dir_url([o for _, o in shift], depot=DEPOT_COORD),
+                "depot": {"name": DEPOT_NAME, "address": DEPOT_ADDRESS, "lat": DEPOT_COORD[0], "lon": DEPOT_COORD[1]},
                 "stops": stops,
                 "legs": legs,
             }

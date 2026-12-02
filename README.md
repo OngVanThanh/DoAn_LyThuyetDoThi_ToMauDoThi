@@ -1,6 +1,6 @@
 # Đồ án Lý thuyết Đồ thị — Phân bổ Shipper Giao hàng TP.HCM (Tô màu Đồ thị)
 
-Hệ thống mô hình hóa bài toán lập lịch giao hàng tại **TP. Hồ Chí Minh** thành bài toán **Tô màu Đồ thị Xung đột** $G = (V, E)$, sử dụng thuật toán lõi **Welsh-Powell + Largest-First Greedy** ($O(V \log V + E)$), đối chứng với **DSATUR** và **Greedy ngẫu nhiên**, tích hợp **Google Maps Platform** (Maps JavaScript API + Routes API) với cơ chế dự phòng **Haversine × 1.3** chạy độc lập khi mất mạng.
+Hệ thống mô hình hóa bài toán lập lịch giao hàng tại **TP. Hồ Chí Minh** thành bài toán **Tô màu Đồ thị Xung đột** $G = (V, E)$, sử dụng thuật toán lõi **Welsh-Powell + Largest-First Greedy** ($O(V \log V + E)$), đối chứng với **DSATUR** và **Greedy ngẫu nhiên**, tích hợp **Bản đồ Leaflet Tối giản (Esri World Gray Canvas + OSRM Public API, 0 API Key)**, điểm xuất phát **ĐH Sư phạm TP.HCM**, **nhập địa điểm 3-trong-1** (tìm địa chỉ TP.HCM, bóc link Google Maps kể cả `maps.app.goo.gl`, click bản đồ gợi ý tên đường) và cơ chế dự phòng **Bản đồ Vector TP.HCM + Haversine × 1.3** chạy mượt khi mất mạng.
 
 ---
 
@@ -9,7 +9,9 @@ Hệ thống mô hình hóa bài toán lập lịch giao hàng tại **TP. Hồ 
 - **Đồ thị xung đột $G = (V, E)$ (chiến lược bảo toàn khung giờ cam kết — *Fixed-slot*):**
   Mỗi đơn hàng $i \in V$ có tọa độ $(lat_i, lon_i)$, khung giờ $[b_i, e_i]$ (lưu nội bộ bằng **phút** để tránh sai số thập phân) và thời gian bàn giao tại chỗ $s_i$ (mặc định `5 phút`). Hai đơn $(i, j)$ có cạnh xung đột khi không thể phục vụ nối tiếp theo cả hai chiều:
   $$\big(e_i + s_i + t(i, j) > b_j\big) \;\land\; \big(e_j + s_j + t(j, i) > b_i\big)$$
-  trong đó $t(i, j) = \frac{d(i, j)}{v} \times 60$ phút ($d(i, j)$ lấy từ Google Routes API hoặc Haversine × 1.3; $v$ là tốc độ xe máy `15–45 km/h`).
+  trong đó $t(i, j) = \frac{d(i, j)}{v} \times 60$ phút ($d(i, j)$ lấy từ Haversine × 1.3 hoặc Google Routes Matrix; $v$ là tốc độ xe máy `15–45 km/h`).
+- **Điểm xuất phát (Depot) lộ trình Shipper:**
+  Mỗi ca giao hàng trên Tab 2 và liên kết chỉ đường Google Maps Directions đều xuất phát từ **Trường ĐH Sư phạm TP.HCM** (`280 An Dương Vương, Quận 5`, tọa độ `10.76115, 106.68217`) tới lần lượt các điểm dừng được phân công.
 - **Thuật toán chính (`Source/core/algorithms.py` — thuần Python 100%):**
   - **Welsh-Powell + Largest-First Greedy:** Sắp xếp đỉnh theo `(-deg(u), index)` (khớp 100% bài giải tay), gán màu nhỏ nhất chưa dùng ở láng giềng. Đã chứng minh bằng kiểm thử tự động cho bảng màu trùng khớp 100% với Welsh-Powell quét từng lớp màu nhưng tối ưu độ phức tạp xuống $O(V \log V + E)$.
   - **DSATUR:** Chọn đỉnh có bậc bão hòa lớn nhất để đối chứng.
@@ -22,11 +24,11 @@ Hệ thống mô hình hóa bài toán lập lịch giao hàng tại **TP. Hồ 
 ```mermaid
 flowchart TD
     subgraph FE["1. Tầng Giao diện — Apple Bento 100vh (Source/web)"]
-        HTML["index.html + styles.css (Light/Dark, không cần CDN)"]
+        HTML["index.html + styles.css + vendor/leaflet (Light/Dark, 0 CDN)"]
         MAIN["js/main.js + js/api.js (State, Debounce, Timeout, Toast)"]
         T1["Tab 1: graphView.js (Đồ thị + Từng bước + Lịch trình)"]
-        T2["Tab 2: mapView.js (Google Maps JS API + Vector Fallback)"]
-        T3["Tab 3: editorView.js (Bảng chỉnh sửa & Validation)"]
+        T2["Tab 2: mapView.js (Leaflet Esri Gray Canvas + OSRM + Thêm 3-trong-1)"]
+        T3["Tab 3: editorView.js (Bảng CSV + Modal Link GMaps & Bản đồ mini)"]
         T4["Tab 4: chartsView.js (Biểu đồ + Thực nghiệm 5 mốc)"]
     end
 
@@ -42,7 +44,8 @@ flowchart TD
     end
 
     subgraph SVC["4. Tầng Dịch vụ & Dữ liệu (Source/services & data)"]
-        RT["routing_service.py (Google Routes Matrix/Polyline + Haversine)"]
+        RT["routing_service.py (OSRM / Google Routes + Haversine + Depot ĐHSP)"]
+        GEO["geocoding_service.py (Tìm địa chỉ, Parse Link GMaps, Reverse)"]
         DL["data_loader.py (CSV/Excel I/O & xuất .xlsx 2 sheet)"]
         DG["data_generator.py (Sinh cụm 14 quận TP.HCM)"]
         CSV["data/orders_hcm_small.csv (12) & orders_hcm_large.csv (100)"]
@@ -50,7 +53,7 @@ flowchart TD
 
     MAIN --> SRV
     T1 & T2 & T3 & T4 --> MAIN
-    SRV --> MOD & GB & ALG & BM & RT & DL & DG
+    SRV --> MOD & GB & ALG & BM & RT & GEO & DL & DG
     GB --> RT
     BM --> GB & ALG
     DL --> CSV
@@ -61,14 +64,17 @@ flowchart TD
 | Method | Endpoint | Chức năng |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Kiểm tra trạng thái hoạt động server |
-| `GET` | `/api/config` | Trả cấu hình hệ thống & trạng thái `GOOGLE_MAPS_API_KEY` |
+| `GET` | `/api/config` | Trả cấu hình hệ thống & thông số mặc định |
 | `GET` | `/api/orders/sample` | Đọc tập chuẩn 12 đơn TP.HCM (`orders_hcm_small.csv`) |
 | `GET` | `/api/orders/large` | Đọc tập thực nghiệm 100 đơn TP.HCM (`orders_hcm_large.csv`) |
-| `POST` | `/api/orders/generate` | Sinh ngẫu nhiên 10–500 đơn theo 14 cụm quận TP.HCM |
+| `POST` | `/api/orders/generate` | Sinh ngẫu nhiên `1–500` đơn theo 14 cụm quận TP.HCM |
 | `POST` | `/api/orders/upload` | Tải lên file `.csv` / `.xlsx` kèm kiểm tra hợp lệ |
 | `POST` | `/api/orders/save` | Lưu danh sách đơn xuống `orders_hcm_small.csv` |
 | `POST` | `/api/solve` | Dựng đồ thị, tô màu, kiểm chứng hợp lệ & tính benchmark |
-| `POST` | `/api/map/routes` | Lấy tuyến đường phố Google Routes (hoặc Haversine) cho Tab 2 |
+| `POST` | `/api/map/routes` | Lấy tuyến đường phố OSRM/Haversine từ ĐH Sư phạm TP.HCM cho Tab 2 |
+| `GET` | `/api/geocode/search` | Tìm địa chỉ TP.HCM / đọc link Google Maps / tọa độ thô (3-trong-1) |
+| `GET` | `/api/geocode/reverse` | Gợi ý ngược tên đường/quận TP.HCM từ `(lat, lon)` khi click bản đồ |
+| `POST` | `/api/geocode/parse-gmaps` | Bóc tọa độ & tên địa điểm từ link Google Maps (kể cả `maps.app.goo.gl`) |
 | `POST` | `/api/benchmark/scale` | Chạy thực nghiệm 5 mốc quy mô (`12, 50, 100, 300, 500` đơn) |
 | `POST` | `/api/export/excel` | Xuất lịch trình phân công Shipper thành file `.xlsx` 2 sheet |
 
@@ -81,14 +87,14 @@ DoAn_LyThuyetDoThi_ToMauDoThi/
 ├── .gitignore
 ├── README.md
 ├── Source/
-│   ├── .env.example                 # Mẫu cấu hình GOOGLE_MAPS_API_KEY
+│   ├── .env.example                 # Mẫu cấu hình GOOGLE_MAPS_API_KEY (tùy chọn)
 │   ├── server.py                    # Backend Starlette + Uvicorn (REST API & Static Web)
-│   ├── config.py                    # Hằng số, bảng màu Hex/HSL, đọc .env
+│   ├── config.py                    # Hằng số, Depot ĐH Sư phạm TP.HCM, bảng màu Hex/HSL
 │   ├── pytest.ini                   # Cấu hình pythonpath cho pytest
 │   ├── requirements.txt             # Thư viện Python khóa phiên bản ổn định
 │   ├── core/                        # models.py, graph_builder.py, algorithms.py, benchmark.py
-│   ├── services/                    # routing_service.py, data_loader.py, data_generator.py
-│   ├── web/                         # index.html, styles.css, js/{api,graphView,mapView,editorView,chartsView,main}.js
+│   ├── services/                    # routing_service.py, geocoding_service.py, data_loader.py, data_generator.py
+│   ├── web/                         # index.html, styles.css, vendor/leaflet/, js/{api,graphView,mapView,editorView,chartsView,main}.js
 │   ├── data/                        # orders_hcm_small.csv (12 đơn), orders_hcm_large.csv (100 đơn)
 │   └── tests/                       # test_algorithms.py, test_api.py
 └── Release/
@@ -127,15 +133,14 @@ python server.py
 ```
 *(Mở trình duyệt tại `http://127.0.0.1:8501`. Nếu PowerShell chặn script kích hoạt `.venv`, chạy 1 lần lệnh `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` hoặc chạy trực tiếp `.\.venv\Scripts\python.exe server.py`.)*
 
-### Cấu hình Google Maps Platform (Phương án B)
-1. Trên Google Cloud Console, bật 2 API: **Maps JavaScript API** và **Routes API**.
-2. Nạp API Key bằng 1 trong 2 cách *(không commit Key lên GitHub — `.env` đã nằm trong `.gitignore`)*:
-   - **Cách A (File `.env`):** Sao chép `Source\.env.example` thành `Source\.env` và điền:
-     ```env
-     GOOGLE_MAPS_API_KEY=your_api_key_here
-     ```
-   - **Cách B (Trực tiếp trên Web):** Bấm nút **Menu** góc trên trái $\rightarrow$ mục **Google Maps API** $\rightarrow$ dán Key vào ô mật khẩu.
-3. **Dự phòng tự động:** Khi chưa có Key, mất Wi-Fi, hoặc số đơn $N > 25$ (vượt giới hạn 625 phần tử/request của Google Routes Matrix), hệ thống tự chuyển mượt sang **Haversine × 1.3** và **Bản đồ Vector TP.HCM** mà không gây lỗi.
+### Các tính năng Giao diện Mới (4 Tab Apple Bento)
+- **Tab 1 — Đồ thị & Lịch trình:** Đồ thị xung đột kéo thả đỉnh, chạy từng bước Welsh-Powell, bảng thứ tự duyệt & bậc đỉnh, lịch trình Shipper kèm link Google Maps Directions xuất phát từ **ĐH Sư phạm TP.HCM**, và xuất Excel `.xlsx` 2 sheet.
+- **Tab 2 — Live Map TP.HCM:** Bản đồ tối giản **Leaflet (Esri World Gray Canvas Light/Dark)** đóng gói cục bộ + bám phố **OSRM** miễn phí (0 API Key), hiển thị điểm xuất phát **ĐH Sư phạm TP.HCM** (`ĐHSP`), lọc từng Shipper đồng bộ 2 chiều và form **Thêm đơn mới (3-trong-1)**.
+- **Tab 3 — Quản lý Dữ liệu:** Bảng chỉnh sửa trực tiếp, kiểm tra lỗi biên tự động, lưu CSV mẫu. Bấm **`+ Thêm dòng mới`** để mở hộp thoại chọn địa điểm song song:
+  1. **Dán Link Google Maps / Tìm địa chỉ TP.HCM** (hỗ trợ cả link đầy đủ lẫn link rút gọn `maps.app.goo.gl`).
+  2. **Bản đồ Leaflet Tối giản mini** (click trực tiếp thả ghim lấy `lat, lon` và tự gợi ý tên đường qua `/api/geocode/reverse`).
+  Kèm ô chỉnh nhanh địa chỉ, giờ bắt đầu/kết thúc để chèn dòng mới với mã `DHxx` tự tăng không trùng.
+- **Tab 4 — Thực nghiệm & So sánh:** Biểu đồ so sánh thuật toán với cận dưới Clique $\omega(G)$, biểu đồ kẹt xe `15 / 25 / 35 km/h` và thực nghiệm 5 mốc quy mô (`12 · 50 · 100 · 300 · 500` đơn).
 
 ---
 
@@ -146,13 +151,13 @@ python server.py
 .\.venv\Scripts\pytest.exe -v
 ```
 
-Bộ kiểm thử (`17 test cases`) xác minh tự động toàn bộ:
+Bộ kiểm thử (`20 test cases`) xác minh tự động toàn bộ:
 - **Thuật toán lõi (`tests/test_algorithms.py`):** Đồ thị rỗng, $K_5$, $C_4/C_5$, 50 đồ thị ngẫu nhiên (Welsh-Powell & DSATUR), chứng minh Welsh-Powell kinh điển = Largest-First Greedy 100%, bộ 12 đơn chuẩn TP.HCM, validation dữ liệu biên, giải mã Google Polyline & URL chỉ đường, và dự phòng offline khi gặp `ConnectionError`/`Timeout`/`HTTPError`.
-- **Tích hợp HTTP & Luồng lỗi (`tests/test_api.py`):** Tải HTML/CSS/6 module JS, nạp 12 & 100 đơn CSV, chạy cả 3 thuật toán, lọc tuyến bản đồ, xuất Excel `.xlsx`, chạy thực nghiệm đa quy mô, upload CSV hợp lệ và bắt lỗi `400` cho JSON hỏng, danh sách rỗng, tốc độ $\le 0$, thuật toán lạ, file 0 byte, sai đuôi file, thiếu cột và file `.xlsx` lỗi.
+- **Tích hợp HTTP, Geocoding & Luồng lỗi (`tests/test_api.py`):** Tải HTML/CSS/6 module JS & thư viện Leaflet cục bộ, nạp 12 & 100 đơn CSV, sinh `n = 1` đơn ở `/api/orders/generate`, xác minh điểm xuất phát **ĐH Sư phạm TP.HCM** trong `/api/map/routes` & link Google Maps, chạy cả 3 thuật toán, xuất Excel `.xlsx`, chạy thực nghiệm đa quy mô, kiểm thử nhập đơn 3-trong-1 + Tab 3 Map Picker + giải mã link rút gọn `maps.app.goo.gl`, upload CSV hợp lệ và bắt lỗi `400` cho các trường hợp biên.
 
 ---
 
 ## 6. Xử lý Sự cố Thường gặp
-- **Cổng `8501` đang bị chiếm:** Đóng cửa sổ terminal cũ (Streamlit hoặc `server.py` đang chạy trước đó) rồi chạy lại `2_Chay_Chuong_Trinh.bat`.
-- **Mất Wi-Fi khi trình diễn:** Giao diện HTML/CSS/JS không phụ thuộc CDN ngoài nên vẫn chạy mượt 100%; Google Maps JS sau tối đa 6 giây sẽ tự chuyển về Bản đồ Vector TP.HCM và khoảng cách Haversine × 1.3.
-- **Google Maps báo lỗi xác thực Key:** Kiểm tra đã bật đủ **Maps JavaScript API** + **Routes API**, đã gắn Billing Account trên Google Cloud và không chặn referrer `http://127.0.0.1:8501/*`.
+- **Cổng `8501` đang bị chiếm:** Đóng cửa sổ terminal cũ (`server.py` đang chạy trước đó) rồi chạy lại `2_Chay_Chuong_Trinh.bat`.
+- **Mất Wi-Fi khi trình diễn:** Giao diện HTML/CSS/JS và thư viện Leaflet được đóng gói cục bộ (0 phụ thuộc CDN ngoài). Khi mất mạng, hệ thống tự chuyển mượt sang **Bản đồ Vector TP.HCM**, từ điển 33 địa danh TP.HCM nội bộ và khoảng cách **Haversine × 1.3**.
+- **Tùy chọn Google Routes API (`GOOGLE_MAPS_API_KEY`):** Mặc định hệ thống chạy miễn phí 100% với **Esri Gray Canvas + OSRM + Nominatim**. Nếu muốn dùng Google Routes Matrix (cho $N \le 25$), sao chép `Source\.env.example` thành `Source\.env` và điền `GOOGLE_MAPS_API_KEY`.

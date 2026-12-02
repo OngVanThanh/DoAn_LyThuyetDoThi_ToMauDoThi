@@ -310,7 +310,8 @@ export function createMapView(state, onSelectCoord) {
         lmap.removeLayer(clickMarker);
         clickMarker = null;
       }
-      if (clickedLatLon) {
+
+    if (clickedLatLon) {
         clickMarker = window.L.marker([clickedLatLon.lat, clickedLatLon.lon], {
           icon: makeTargetIcon(),
           zIndexOffset: 900,
@@ -438,7 +439,7 @@ export function createMapView(state, onSelectCoord) {
           zIndexOffset: isFocused ? 700 : (isSelected ? 400 : (isDimmed ? -100 : 200)),
         }).addTo(markerLayerGroup);
 
-        const legText = st.step > 1 ? `<div class="muted">Chặng trước: ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>` : `<div class="muted">Điểm xuất phát của Shipper ${group.shipper_id}</div>`;
+        const legText = (st.step > 1 || st.leg_km > 0) ? `<div class="muted">${st.step === 1 && group.depot ? `Từ ${escapeHtml(group.depot.name)}` : "Chặng trước"}: ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>` : `<div class="muted">Điểm xuất phát của Shipper ${group.shipper_id}</div>`;
         marker.bindTooltip(
           `<div style="font-weight:650;color:${group.color};">${escapeHtml(st.id)} · Shipper ${group.shipper_id} (Chặng ${st.step})</div>` +
           `<div>${escapeHtml(st.address)}</div>` +
@@ -454,6 +455,19 @@ export function createMapView(state, onSelectCoord) {
         leafletMarkerByStopId.set(st.id, { marker, st, group });
       });
     });
+
+    const depot = allRoutesData.find(g => g.depot)?.depot;
+    if (depot) {
+      boundsPts.push([depot.lat, depot.lon]);
+      const depotMarker = window.L.marker([depot.lat, depot.lon], {
+        icon: makePillIcon("ĐHSP", "#1D1D1F", false, false),
+        zIndexOffset: 650,
+      }).addTo(markerLayerGroup);
+      depotMarker.bindTooltip(
+        `<div style="font-weight:650;">Điểm xuất phát · ${escapeHtml(depot.name)}</div><div class="muted">${escapeHtml(depot.address)}</div>`,
+        { direction: "top", offset: [0, -22], className: "leaflet-apple-tip" }
+      );
+    }
 
     if (shouldFitBounds && boundsPts.length > 0) {
       const bounds = window.L.latLngBounds(boundsPts);
@@ -498,6 +512,7 @@ export function createMapView(state, onSelectCoord) {
       const active = selectedShipper === group.shipper_id;
       const stopsHtml = active
         ? `<div class="sp-map-stops">
+            ${group.depot ? `<div class="sp-stop-leg muted" style="padding:0 2px;">Xuất phát: <b>${escapeHtml(group.depot.name)}</b></div>` : ""}
             ${group.stops.map(st => `
               <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
                 <div class="sp-stop-top">
@@ -505,7 +520,7 @@ export function createMapView(state, onSelectCoord) {
                   <span class="mono muted">${escapeHtml(st.time)}</span>
                 </div>
                 <div class="sp-stop-addr">${escapeHtml(st.address)}</div>
-                <div class="sp-stop-leg muted">${st.step > 1 ? `↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})` : "Điểm xuất phát"}</div>
+                <div class="sp-stop-leg muted">${(st.step > 1 || st.leg_km > 0) ? `↓ ${st.step === 1 && group.depot ? `Từ ${escapeHtml(group.depot.name)}: ` : ""}${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})` : "Điểm xuất phát"}</div>
               </div>
             `).join("")}
             <a href="${escapeHtml(group.google_maps_url)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
@@ -743,6 +758,20 @@ export function createMapView(state, onSelectCoord) {
         ctx.restore();
       });
     });
+
+    const canvasDepot = allRoutesData.find(g => g.depot)?.depot;
+    if (canvasDepot) {
+      const [dx, dy] = latLonToXY(canvasDepot.lat, canvasDepot.lon, w, h);
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(dx - 24, dy - 11, 48, 22, 11);
+      ctx.fillStyle = "#1D1D1F"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("ĐHSP", dx, dy + 0.5);
+      ctx.restore();
+    }
 
     if (clickedLatLon) {
       const [tx, ty] = latLonToXY(clickedLatLon.lat, clickedLatLon.lon, w, h);

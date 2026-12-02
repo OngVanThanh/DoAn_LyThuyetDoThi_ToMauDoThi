@@ -41,6 +41,7 @@ HCM_LANDMARKS: list[dict] = [
     {"name": "ĐH Bách Khoa TP.HCM", "address": "Đại học Bách Khoa, 268 Lý Thường Kiệt, Quận 10", "lat": 10.7721, "lon": 106.6579},
     {"name": "Vạn Hạnh Mall", "address": "Vạn Hạnh Mall, 11 Sư Vạn Hạnh, Quận 10", "lat": 10.7705, "lon": 106.6698},
     {"name": "ĐH Khoa học Tự nhiên", "address": "ĐH Khoa học Tự nhiên, 227 Nguyễn Văn Cừ, Quận 5", "lat": 10.7629, "lon": 106.6822},
+    {"name": "ĐH Sư phạm TP.HCM", "address": "ĐH Sư phạm TP.HCM, 280 An Dương Vương, Quận 5", "lat": 10.76115, "lon": 106.68217},
     {"name": "Bệnh viện Chợ Rẫy", "address": "Bệnh viện Chợ Rẫy, 201B Nguyễn Chí Thanh, Quận 5", "lat": 10.7579, "lon": 106.6596},
     {"name": "Chợ Lớn / Chợ Bình Tây", "address": "Chợ Bình Tây (Chợ Lớn), 57A Tháp Mười, Quận 6", "lat": 10.7495, "lon": 106.6510},
     {"name": "Crescent Mall", "address": "Crescent Mall, 101 Tôn Dật Tiên, Quận 7", "lat": 10.7291, "lon": 106.7216},
