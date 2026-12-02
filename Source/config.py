@@ -12,6 +12,14 @@ SMALL_DATA_PATH = DATA_DIR / "orders_hcm_small.csv"
 LARGE_DATA_PATH = DATA_DIR / "orders_hcm_large.csv"
 
 HCM_CENTER = (10.7769, 106.7009)
+DEPOT_HCMUE: dict[str, str | float] = {
+    "id": "DHSP",
+    "name": "ĐH Sư phạm TP.HCM",
+    "address": "280 An Dương Vương, Quận 5, TP.HCM",
+    "lat": 10.7613,
+    "lon": 106.6822,
+}
+
 DEFAULT_SPEED_KMH = 25.0
 DEFAULT_SERVICE_MIN = 5.0
 ROAD_DETOUR_FACTOR = 1.3

@@ -9,6 +9,13 @@ import {
 } from "./api.js?v=3";
 
 const HCM_CENTER = [10.7769, 106.6820];
+const DEPOT_HCMUE = {
+  id: "DHSP",
+  name: "ĐH Sư phạm TP.HCM",
+  address: "280 An Dương Vương, Quận 5, TP.HCM",
+  lat: 10.7613,
+  lon: 106.6822,
+};
 const MAP_BOUNDS = { minLat: 10.714, maxLat: 10.844, minLon: 106.596, maxLon: 106.752 };
 
 // Bản đồ nền Tối giản Esri World Gray Canvas (Miễn phí 100%, 0 API Key, 0 watermark)
@@ -93,23 +100,20 @@ function parseGmapsOrCoordsClient(rawText) {
     }
   }
 
-  // 2. Link Google Maps đầy đủ (bóc tức thì 0 ms; link rút gọn maps.app.goo.gl sẽ để backend giải mã redirect)
+  // 2. Link Google Maps đầy đủ
   const low = text.toLowerCase();
   if (!low.includes("google.com/maps") && !low.includes("maps.google.")) return null;
 
   let lat = null, lon = null;
-  // Ưu tiên tọa độ ghim chính xác !3d<lat>!4d<lon>
   const pinMatches = [...text.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];
   if (pinMatches.length > 0) {
     const last = pinMatches[pinMatches.length - 1];
     lat = Number(last[1]); lon = Number(last[2]);
   }
-  // Tọa độ /@lat,lon
   if (lat === null) {
     const atM = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(text);
     if (atM) { lat = Number(atM[1]); lon = Number(atM[2]); }
   }
-  // Tham số query ?q=lat,lon | ?ll=lat,lon | ?query=lat,lon
   if (lat === null) {
     const qM = /[?&](?:q|ll|query|destination|center)=(-?\d+\.\d+)(?:%2C|,)\+?(-?\d+\.\d+)/i.exec(text);
     if (qM) { lat = Number(qM[1]); lon = Number(qM[2]); }
@@ -118,7 +122,6 @@ function parseGmapsOrCoordsClient(rawText) {
     return null;
   }
 
-  // Bóc tên địa điểm từ /maps/place/<Name>/ nếu không phải chuỗi tọa độ
   let name = "";
   const placeM = /\/maps\/place\/([^/@?]+)/.exec(text);
   if (placeM) {
@@ -151,6 +154,7 @@ export function createMapView(state, onSelectCoord) {
   const clearPinBtn = document.getElementById("clearMapPinBtn");
   const addMsg = document.getElementById("addOrderMsg");
 
+  let depotInfo = { ...DEPOT_HCMUE };
   let allRoutesData = [];
   let selectedShipper = "ALL"; // "ALL" | number
   let highlightedStopId = null;
@@ -276,6 +280,20 @@ export function createMapView(state, onSelectCoord) {
     return true;
   }
 
+  function makeDepotIcon() {
+    return window.L.divIcon({
+      className: "leaflet-depot-wrap",
+      html: `<div style="display:inline-flex;flex-direction:column;align-items:center;filter:drop-shadow(0 3px 8px rgba(0,0,0,0.34));">
+        <div style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:#111827;color:#FBBF24;border:2px solid #FBBF24;font:700 11px/1 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;letter-spacing:0.2px;">
+          <span>🏫</span><span>ĐHSP</span>
+        </div>
+        <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid #FBBF24;margin-top:-1px;"></div>
+      </div>`,
+      iconSize: [76, 32],
+      iconAnchor: [38, 30],
+    });
+  }
+
   function makePillIcon(label, color, isDimmed, isFocused) {
     const cls = `leaflet-pill-pin${isDimmed ? " dimmed" : ""}${isFocused ? " focused" : ""}`;
     return window.L.divIcon({
@@ -376,19 +394,31 @@ export function createMapView(state, onSelectCoord) {
 
     const dark = isDarkTheme();
     const caseColor = dark ? "#0F131B" : "#FFFFFF";
-    const boundsPts = [];
+    const boundsPts = [[depotInfo.lat, depotInfo.lon]];
+
+    // Ghim kho xuất phát cố định ĐH Sư phạm TP.HCM tại 280 An Dương Vương, Q5
+    const depotMarker = window.L.marker([depotInfo.lat, depotInfo.lon], {
+      icon: makeDepotIcon(),
+      zIndexOffset: 650,
+    }).addTo(markerLayerGroup);
+
+    depotMarker.bindTooltip(
+      `<div style="font-weight:700;color:#D97706;">🏫 Kho xuất phát · ${escapeHtml(depotInfo.name)} (${escapeHtml(depotInfo.id)})</div>` +
+      `<div>${escapeHtml(depotInfo.address)}</div>` +
+      `<div class="mono muted">${Number(depotInfo.lat).toFixed(4)}, ${Number(depotInfo.lon).toFixed(4)} · Xuất phát mọi Shipper</div>`,
+      { direction: "top", offset: [0, -26], className: "leaflet-apple-tip" }
+    );
 
     allRoutesData.forEach(group => {
       const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
       const isSelected = selectedShipper === group.shipper_id;
 
-      // 1. 2-layer Cased Polylines + Directional Midpoint Arrows
+      // 1. Vẽ tuyến xuất phát từ ĐH Sư phạm TP.HCM -> Sx·1 -> Sx·2... + mũi tên chỉ hướng
       group.legs.forEach(leg => {
         const pts = leg.path.map(p => [p[0], p[1]]);
         if (pts.length < 2) return;
         const isStraight = pts.length === 2 && !routeCheck.checked;
 
-        // Casing layer
         window.L.polyline(pts, {
           color: caseColor,
           weight: isSelected ? 8 : 6.5,
@@ -399,7 +429,6 @@ export function createMapView(state, onSelectCoord) {
           interactive: false,
         }).addTo(routeLayerGroup);
 
-        // Inner Shipper color layer
         const inner = window.L.polyline(pts, {
           color: group.color,
           weight: isSelected ? 4.5 : 3.4,
@@ -409,12 +438,15 @@ export function createMapView(state, onSelectCoord) {
           lineJoin: "round",
         }).addTo(routeLayerGroup);
 
+        const fromLabel = leg.is_depot ? `${depotInfo.name}` : escapeHtml(leg.from_id);
+        const departExtra = leg.is_depot && leg.depart_time
+          ? `<br><span class="mono">Rời trường dự kiến: ${escapeHtml(leg.depart_time)}</span>`
+          : "";
         inner.bindTooltip(
-          `<b>Shipper ${group.shipper_id}</b> · ${escapeHtml(leg.from_id)} → ${escapeHtml(leg.to_id)}<br><b>${leg.dist_km} km</b> (~${leg.travel_min}p · ${escapeHtml(leg.source)})`,
+          `<b>Shipper ${group.shipper_id}</b> · ${fromLabel} → ${escapeHtml(leg.to_id)}<br><b>${leg.dist_km} km</b> (~${leg.travel_min}p · ${escapeHtml(leg.source)})${departExtra}`,
           { sticky: true, className: "leaflet-apple-tip" }
         );
 
-        // Directional chevron at midpoint
         const mid = Math.floor((pts.length - 1) / 2);
         const p1 = pts[mid], p2 = pts[mid + 1];
         const midLat = (p1[0] + p2[0]) / 2;
@@ -427,7 +459,7 @@ export function createMapView(state, onSelectCoord) {
         }).addTo(routeLayerGroup);
       });
 
-      // 2. Pill Markers
+      // 2. Pill Markers cho các điểm giao hàng
       group.stops.forEach(st => {
         if (selectedShipper === "ALL" || isSelected) {
           boundsPts.push([st.lat, st.lon]);
@@ -438,7 +470,8 @@ export function createMapView(state, onSelectCoord) {
           zIndexOffset: isFocused ? 700 : (isSelected ? 400 : (isDimmed ? -100 : 200)),
         }).addTo(markerLayerGroup);
 
-        const legText = st.step > 1 ? `<div class="muted">Chặng trước: ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>` : `<div class="muted">Điểm xuất phát của Shipper ${group.shipper_id}</div>`;
+        const prevName = st.step === 1 ? depotInfo.name : `Chặng ${st.step - 1}`;
+        const legText = `<div class="muted">Từ ${escapeHtml(prevName)}: ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>`;
         marker.bindTooltip(
           `<div style="font-weight:650;color:${group.color};">${escapeHtml(st.id)} · Shipper ${group.shipper_id} (Chặng ${st.step})</div>` +
           `<div>${escapeHtml(st.address)}</div>` +
@@ -496,8 +529,17 @@ export function createMapView(state, onSelectCoord) {
 
     shipperList.innerHTML = allRoutesData.map(group => {
       const active = selectedShipper === group.shipper_id;
+      const departStr = group.depot_depart_time || group.depart_time || "";
       const stopsHtml = active
         ? `<div class="sp-map-stops">
+            <div class="sp-map-stop" style="border-left:2.5px solid #F59E0B;">
+              <div class="sp-stop-top">
+                <span style="font-weight:650;">🏫 #0 ${escapeHtml(depotInfo.name)}</span>
+                <span class="mono muted">${departStr ? `Rời ${escapeHtml(departStr)}` : ""}</span>
+              </div>
+              <div class="sp-stop-addr">${escapeHtml(depotInfo.address)}</div>
+              <div class="sp-stop-leg muted">Điểm xuất phát cố định</div>
+            </div>
             ${group.stops.map(st => `
               <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
                 <div class="sp-stop-top">
@@ -505,11 +547,11 @@ export function createMapView(state, onSelectCoord) {
                   <span class="mono muted">${escapeHtml(st.time)}</span>
                 </div>
                 <div class="sp-stop-addr">${escapeHtml(st.address)}</div>
-                <div class="sp-stop-leg muted">${st.step > 1 ? `↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})` : "Điểm xuất phát"}</div>
+                <div class="sp-stop-leg muted">↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>
               </div>
             `).join("")}
             <a href="${escapeHtml(group.google_maps_url)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
-              Mở chỉ đường Shipper ${group.shipper_id} trên Google Maps ↗
+              Mở chỉ đường từ ĐH Sư phạm TP.HCM (S${group.shipper_id}) ↗
             </a>
           </div>`
         : "";
@@ -522,11 +564,15 @@ export function createMapView(state, onSelectCoord) {
               <span style="font-weight:650;">Shipper ${group.shipper_id}</span>
               <span class="sp-count-pill">${group.stops.length} đơn</span>
             </div>
-            <span class="mono muted">${group.total_km > 0 ? `${group.total_km} km` : "1 điểm"}</span>
+            <span class="mono muted">${group.total_km} km</span>
+          </div>
+          <div class="sp-map-depot" style="font-size:11.5px;margin:4px 0 2px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span>🏫 Xuất phát: <b>ĐH Sư phạm TP.HCM</b></span>
+            ${departStr ? `<span class="mono muted" style="font-size:11px;">Rời ${escapeHtml(departStr)}</span>` : ""}
           </div>
           <div class="sp-map-meta muted">
             <span class="mono">${escapeHtml(group.window || "")}</span>
-            <span>${group.total_travel_min > 0 ? `~${group.total_travel_min}p chạy` : "Đơn độc lập"}</span>
+            <span>~${group.total_travel_min}p chạy</span>
           </div>
           ${stopsHtml}
         </div>
@@ -541,7 +587,7 @@ export function createMapView(state, onSelectCoord) {
       });
     });
 
-    shipperList.querySelectorAll(".sp-map-stop").forEach(row => {
+    shipperList.querySelectorAll(".sp-map-stop[data-stop-id]").forEach(row => {
       row.addEventListener("mouseenter", () => updateMarkerFocus(row.dataset.stopId));
       row.addEventListener("mouseleave", () => updateMarkerFocus(null));
     });
@@ -554,7 +600,8 @@ export function createMapView(state, onSelectCoord) {
     }
     const target = allRoutesData.find(g => g.shipper_id === selectedShipper);
     if (!target || !target.stops.length) return;
-    const lats = target.stops.map(s => s.lat), lons = target.stops.map(s => s.lon);
+    const lats = [depotInfo.lat, ...target.stops.map(s => s.lat)];
+    const lons = [depotInfo.lon, ...target.stops.map(s => s.lon)];
     const minLa = Math.min(...lats), maxLa = Math.max(...lats);
     const minLo = Math.min(...lons), maxLo = Math.max(...lons);
     cam.cx = (minLo + maxLo) / 2;
@@ -690,7 +737,7 @@ export function createMapView(state, onSelectCoord) {
       ctx.fillStyle = pal.district; ctx.fillText(d.name, x, y);
     });
 
-    // Routes
+    // Routes (bao gồm chặng 0 từ ĐH Sư phạm TP.HCM -> Sx·1 -> Sx·2...)
     allRoutesData.forEach(group => {
       const isDimmed = selectedShipper !== "ALL" && selectedShipper !== group.shipper_id;
       const isSel = selectedShipper === group.shipper_id;
@@ -743,6 +790,25 @@ export function createMapView(state, onSelectCoord) {
         ctx.restore();
       });
     });
+
+    // Ghim kho xuất phát cố định ĐHSP (nổi bật trên mọi tuyến)
+    {
+      const [dx, dy] = latLonToXY(depotInfo.lat, depotInfo.lon, w, h);
+      const dw = 68, dh = 24;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(dx - 5, dy + dh / 2 - 1); ctx.lineTo(dx + 5, dy + dh / 2 - 1); ctx.lineTo(dx, dy + dh / 2 + 6);
+      ctx.closePath(); ctx.fillStyle = "#FBBF24"; ctx.fill();
+
+      ctx.beginPath(); ctx.roundRect(dx - dw / 2, dy - dh / 2, dw, dh, 12);
+      ctx.fillStyle = "#111827"; ctx.fill();
+      ctx.lineWidth = 2.2; ctx.strokeStyle = "#FBBF24"; ctx.stroke();
+      ctx.fillStyle = "#FBBF24";
+      ctx.font = "700 11px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🏫 ĐHSP", dx, dy + 0.5);
+      ctx.restore();
+    }
 
     if (clickedLatLon) {
       const [tx, ty] = latLonToXY(clickedLatLon.lat, clickedLatLon.lon, w, h);
@@ -798,7 +864,6 @@ export function createMapView(state, onSelectCoord) {
       return;
     }
 
-    // Ưu tiên bóc tức thì 0 ms trên trình duyệt nếu là link Google Maps đầy đủ hoặc tọa độ thô
     const instant = parseGmapsOrCoordsClient(q);
     if (instant) {
       hideDropdown();
@@ -900,6 +965,7 @@ export function createMapView(state, onSelectCoord) {
         speed_kmh: state.speedKmh,
       });
       if (mySeq !== refreshSeq) return;
+      if (resp.depot) depotInfo = { ...DEPOT_HCMUE, ...resp.depot };
       allRoutesData = resp.routes || [];
     } catch {
       if (mySeq !== refreshSeq) return;
@@ -973,6 +1039,18 @@ export function createMapView(state, onSelectCoord) {
       drawCanvas();
       return;
     }
+
+    // Hover vào kho xuất phát ĐHSP
+    const [dx, dy] = latLonToXY(depotInfo.lat, depotInfo.lon, r.width, r.height);
+    if (Math.abs(mx - dx) <= 36 && Math.abs(my - dy) <= 16) {
+      if (hoveredOrderIdx !== -1) { hoveredOrderIdx = -1; drawCanvas(); }
+      tooltip.innerHTML = `<div style="font-weight:700;color:#D97706;">🏫 ${escapeHtml(depotInfo.name)} (${escapeHtml(depotInfo.id)})</div><div class="muted">${escapeHtml(depotInfo.address)}</div><div class="mono">Điểm xuất phát cố định</div>`;
+      tooltip.style.left = `${Math.min(r.width - 236, mx + 12)}px`;
+      tooltip.style.top = `${Math.max(8, my - 12)}px`;
+      tooltip.classList.remove("hidden");
+      return;
+    }
+
     let found = null;
     for (const g of allRoutesData) {
       for (const st of g.stops) {

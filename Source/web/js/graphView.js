@@ -191,6 +191,17 @@ export function createGraphView(state) {
     });
 
     scheduleBox.innerHTML = shipper_schedules.map((group, gIdx) => {
+      const firstStop = group.stops[0];
+      const depotKm = Number(group.depot_km ?? 0);
+      const depotMin = Number(group.depot_travel_min ?? 0);
+      const departStr = group.depot_depart_time || group.depart_time || "";
+      const depotLegHtml = firstStop
+        ? `<div class="stop-row" style="border-bottom:1px dashed var(--border, rgba(128,128,128,0.22));padding-bottom:6px;margin-bottom:4px;">
+            <span class="stop-main">🏫 <b>ĐH Sư phạm TP.HCM</b> → <span class="mono muted">#1</span> <b>${escapeHtml(firstStop.id)}</b></span>
+            <span class="mono muted">${departStr ? `Rời ${escapeHtml(departStr)} · ` : ""}${depotKm.toFixed(1)} km (~${Math.round(depotMin)}p)</span>
+          </div>`
+        : "";
+
       const legsHtml = group.stops.map((st, k) => {
         const legNote = k > 0
           ? `<div class="leg-note">↓ Chạy ${st.leg_km.toFixed(1)} km (~${Math.round(st.travel_min)}p) + ${state.serviceMin}p bàn giao</div>`
@@ -217,6 +228,7 @@ export function createGraphView(state) {
             <a class="shift-gmaps" href="${group.google_maps_url}" target="_blank" rel="noopener">
               Mở lộ trình Shipper ${group.shipper_id} trên Google Maps ↗
             </a>
+            ${depotLegHtml}
             ${legsHtml}
           </div>
         </details>`;

@@ -6,7 +6,6 @@ import io
 import threading
 import time
 import webbrowser
-from pathlib import Path
 
 import uvicorn
 from starlette.applications import Starlette
@@ -18,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from config import (
     DEFAULT_SERVICE_MIN,
     DEFAULT_SPEED_KMH,
+    DEPOT_HCMUE,
     GOOGLE_MATRIX_MAX_ORDERS,
     HCM_CENTER,
     LARGE_DATA_PATH,
@@ -125,6 +125,7 @@ async def api_config(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "hcm_center": list(HCM_CENTER),
+            "depot": DEPOT_HCMUE,
             "default_speed_kmh": DEFAULT_SPEED_KMH,
             "default_service_min": DEFAULT_SERVICE_MIN,
             "google_matrix_max_orders": GOOGLE_MATRIX_MAX_ORDERS,
@@ -329,15 +330,37 @@ async def api_solve(request: Request) -> JSONResponse:
     num_shippers = max(colors.values(), default=0)
     num_edges = count_edges(adj)
 
-    # Nhóm lịch trình theo từng Shipper + tạo link Google Maps Directions chuẩn
+    # Nhóm lịch trình theo từng Shipper + bổ sung chặng 0 từ ĐH Sư phạm TP.HCM + link Google Maps chuẩn
     groups: dict[int, list[tuple[int, Order]]] = {}
     for idx, order in enumerate(orders):
         groups.setdefault(colors[idx], []).append((idx, order))
 
+    depot_lat = float(DEPOT_HCMUE["lat"])
+    depot_lon = float(DEPOT_HCMUE["lon"])
+    allow_google_depot = bool(use_google and api_key and len(orders) <= GOOGLE_MATRIX_MAX_ORDERS)
+    allow_osrm_depot = (not allow_google_depot) and len(orders) <= 30
+
     shipper_schedules: list[dict] = []
     for sid in sorted(groups.keys()):
         shift = sorted(groups[sid], key=lambda item: (item[1].start_min, item[1].id))
+        first_order = shift[0][1]
+
+        depot_dist_raw, depot_path, depot_src = get_route_geometry(
+            depot_lat,
+            depot_lon,
+            first_order.lat,
+            first_order.lon,
+            use_google=allow_google_depot,
+            api_key=api_key,
+            use_osrm=allow_osrm_depot,
+        )
+        depot_km = round(depot_dist_raw, 2)
+        depot_travel_min = round((depot_dist_raw / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
+        depot_depart_min = max(0.0, first_order.start_min - depot_travel_min)
+        depot_depart_str = min_to_time_str(depot_depart_min)
+
         stops: list[dict] = []
+        total_km_raw = depot_dist_raw
         for step, (idx, order) in enumerate(shift, start=1):
             leg_km = 0.0
             travel_min = 0.0
@@ -345,6 +368,7 @@ async def api_solve(request: Request) -> JSONResponse:
                 prev_idx = shift[step - 2][0]
                 leg_km = dist_matrix_km[prev_idx][idx]
                 travel_min = (leg_km / speed_kmh) * 60.0 if speed_kmh > 0 else 0.0
+                total_km_raw += leg_km
             stops.append(
                 {
                     "step": step,
@@ -357,10 +381,33 @@ async def api_solve(request: Request) -> JSONResponse:
                     "travel_min": round(travel_min, 1),
                 }
             )
+
+        total_km = round(total_km_raw, 2)
+        total_travel_min = round((total_km_raw / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
+
         shipper_schedules.append(
             {
                 "shipper_id": sid,
                 "color": get_shipper_color(sid),
+                "depot": DEPOT_HCMUE,
+                "depot_km": depot_km,
+                "depot_travel_min": depot_travel_min,
+                "depot_depart_time": depot_depart_str,
+                "depart_time": depot_depart_str,
+                "depot_source": depot_src,
+                "depot_path": depot_path,
+                "depot_leg": {
+                    "from_id": str(DEPOT_HCMUE["id"]),
+                    "from_name": str(DEPOT_HCMUE["name"]),
+                    "to_id": first_order.id,
+                    "dist_km": depot_km,
+                    "travel_min": depot_travel_min,
+                    "depart_time": depot_depart_str,
+                    "source": depot_src,
+                    "path": depot_path,
+                },
+                "total_km": total_km,
+                "total_travel_min": total_travel_min,
                 "start": stops[0]["start"],
                 "end": stops[-1]["end"],
                 "google_maps_url": build_google_maps_dir_url([o for _, o in shift]),
@@ -384,6 +431,7 @@ async def api_solve(request: Request) -> JSONResponse:
 
     return JSONResponse(
         {
+            "depot": DEPOT_HCMUE,
             "orders": [_order_to_dict(o) for o in orders],
             "num_orders": len(orders),
             "num_edges": num_edges,
@@ -432,12 +480,44 @@ async def api_map_routes(request: Request) -> JSONResponse:
 
     allow_google_legs = draw_routes and bool(api_key) and len(orders) <= 30
     allow_osrm_legs = draw_routes and (not allow_google_legs) and len(orders) <= 30
+    depot_lat = float(DEPOT_HCMUE["lat"])
+    depot_lon = float(DEPOT_HCMUE["lon"])
     routes_payload: list[dict] = []
 
     for sid in sorted(groups.keys()):
         shift = sorted(groups[sid], key=lambda pair: (pair[1].start_min, pair[1].id))
-        legs = []
-        total_km = 0.0
+        first_order = shift[0][1]
+
+        # Chặng 0: ĐH Sư phạm TP.HCM -> Đơn #1
+        depot_dist_km, depot_pts, depot_src = get_route_geometry(
+            depot_lat,
+            depot_lon,
+            first_order.lat,
+            first_order.lon,
+            use_google=allow_google_legs,
+            api_key=api_key,
+            use_osrm=allow_osrm_legs,
+        )
+        depot_km = round(depot_dist_km, 2)
+        depot_travel_min = round((depot_dist_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
+        depot_depart_min = max(0.0, first_order.start_min - depot_travel_min)
+        depot_depart_str = min_to_time_str(depot_depart_min)
+
+        depot_leg = {
+            "leg_index": 0,
+            "is_depot": True,
+            "from_id": str(DEPOT_HCMUE["id"]),
+            "from_name": str(DEPOT_HCMUE["name"]),
+            "to_id": first_order.id,
+            "dist_km": depot_km,
+            "travel_min": depot_travel_min,
+            "depart_time": depot_depart_str,
+            "source": depot_src,
+            "path": depot_pts,
+        }
+
+        legs = [depot_leg]
+        total_km = depot_dist_km
         for k in range(len(shift) - 1):
             o1, o2 = shift[k][1], shift[k + 1][1]
             dist_km, pts, src = get_route_geometry(
@@ -453,6 +533,8 @@ async def api_map_routes(request: Request) -> JSONResponse:
             leg_min = round((dist_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
             legs.append(
                 {
+                    "leg_index": k + 1,
+                    "is_depot": False,
                     "from_id": o1.id,
                     "to_id": o2.id,
                     "dist_km": round(dist_km, 2),
@@ -461,9 +543,10 @@ async def api_map_routes(request: Request) -> JSONResponse:
                     "path": pts,
                 }
             )
+
         stops = []
         for step, (idx, o) in enumerate(shift, start=1):
-            leg_info = legs[step - 2] if step > 1 else None
+            leg_info = legs[step - 1]
             stops.append(
                 {
                     "step": step,
@@ -474,9 +557,9 @@ async def api_map_routes(request: Request) -> JSONResponse:
                     "time": f"{min_to_time_str(o.start_min)}–{min_to_time_str(o.end_min)}",
                     "lat": o.lat,
                     "lon": o.lon,
-                    "leg_km": leg_info["dist_km"] if leg_info else 0.0,
-                    "travel_min": leg_info["travel_min"] if leg_info else 0.0,
-                    "leg_source": leg_info["source"] if leg_info else "",
+                    "leg_km": leg_info["dist_km"],
+                    "travel_min": leg_info["travel_min"],
+                    "leg_source": leg_info["source"],
                 }
             )
         total_min = round((total_km / speed_kmh) * 60.0, 1) if speed_kmh > 0 else 0.0
@@ -485,6 +568,14 @@ async def api_map_routes(request: Request) -> JSONResponse:
             {
                 "shipper_id": sid,
                 "color": get_shipper_color(sid),
+                "depot": DEPOT_HCMUE,
+                "depot_km": depot_km,
+                "depot_travel_min": depot_travel_min,
+                "depot_depart_time": depot_depart_str,
+                "depart_time": depot_depart_str,
+                "depot_source": depot_src,
+                "depot_path": depot_pts,
+                "depot_leg": depot_leg,
                 "window": window_str,
                 "total_km": round(total_km, 2),
                 "total_travel_min": total_min,
@@ -494,7 +585,7 @@ async def api_map_routes(request: Request) -> JSONResponse:
             }
         )
 
-    return JSONResponse({"routes": routes_payload})
+    return JSONResponse({"depot": DEPOT_HCMUE, "routes": routes_payload})
 
 
 async def api_geocode_search(request: Request) -> JSONResponse:
