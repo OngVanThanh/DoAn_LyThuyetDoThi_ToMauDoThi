@@ -15,6 +15,19 @@ export function createChartsView(state) {
   let algoBarRects = [];
   let trafficSlotRects = [];
 
+  function niceAxisMax(rawMax, headroom = 1.24) {
+    const safe = Math.max(0, Number(rawMax) || 0);
+    if (safe <= 0) return 4;
+    return Math.max(4, Math.ceil((safe * headroom) / 4) * 4);
+  }
+
+  function formatAxisTick(val) {
+    const num = Math.round(Number(val) || 0);
+    if (num >= 10000) return `${(num / 1000).toFixed(0)}k`;
+    if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+    return String(num);
+  }
+
   function drawAlgoChart() {
     const bench = state.result?.benchmarks?.algo_comparison;
     if (!bench) return;
@@ -29,10 +42,10 @@ export function createChartsView(state) {
     const theme = getThemeColors();
     const rows = bench.rows;
     const cliqueLB = bench.clique_lower_bound;
-    const pad = { top: 28, right: 18, bottom: 42, left: 40 };
+    const pad = { top: 28, right: 18, bottom: 42, left: 44 };
     const cw = w - pad.left - pad.right;
     const ch = h - pad.top - pad.bottom;
-    const maxV = Math.max(...rows.map(r => r.shippers), cliqueLB || 0, 1) * 1.24;
+    const maxV = niceAxisMax(Math.max(...rows.map(r => r.shippers), cliqueLB || 0, 1), 1.24);
 
     ctx.fillStyle = theme.card;
     ctx.fillRect(0, 0, w, h);
@@ -48,7 +61,7 @@ export function createChartsView(state) {
       ctx.globalAlpha = 0.4;
       ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
       ctx.globalAlpha = 1;
-      ctx.fillText(val.toFixed(1).replace(/\.0$/, ""), pad.left - 6, y);
+      ctx.fillText(formatAxisTick(val), pad.left - 6, y);
     }
 
     const cols = [theme.muted, theme.primary, theme.success];
@@ -62,10 +75,13 @@ export function createChartsView(state) {
       const y = pad.top + ch - bh;
       algoBarRects.push({ x: cx - slotW * 0.42, y: pad.top, w: slotW * 0.84, h: ch, row: r, color: cols[idx] });
 
-      ctx.fillStyle = cols[idx];
-      ctx.beginPath();
-      ctx.roundRect(cx - barW / 2, y, barW, bh, [8, 8, 0, 0]);
-      ctx.fill();
+      if (bh > 0) {
+        const radius = Math.min(8, bh);
+        ctx.fillStyle = cols[idx];
+        ctx.beginPath();
+        ctx.roundRect(cx - barW / 2, y, barW, bh, [radius, radius, 0, 0]);
+        ctx.fill();
+      }
 
       ctx.fillStyle = theme.fg;
       ctx.font = "700 12px -apple-system, BlinkMacSystemFont, sans-serif";
@@ -89,11 +105,14 @@ export function createChartsView(state) {
       ctx.beginPath(); ctx.moveTo(pad.left, ly); ctx.lineTo(w - pad.right, ly); ctx.stroke();
       ctx.restore();
 
+      const lastRow = rows[rows.length - 1];
+      const nearLastBarTop = lastRow && Math.abs(lastRow.shippers - cliqueLB) <= maxV * 0.1;
+      const labelY = nearLastBarTop ? Math.max(16, ly - 18) : ly - 4;
       ctx.fillStyle = theme.warning;
       ctx.font = "600 11px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "right";
       ctx.textBaseline = "bottom";
-      ctx.fillText(`Clique ω(G) = ${cliqueLB}`, w - pad.right, ly - 4);
+      ctx.fillText(`Clique ω(G) = ${cliqueLB}`, w - pad.right, labelY);
     }
   }
 
@@ -109,11 +128,11 @@ export function createChartsView(state) {
     ctx.scale(dpr, dpr);
 
     const theme = getThemeColors();
-    const pad = { top: 30, right: 42, bottom: 34, left: 42 };
+    const pad = { top: 30, right: 44, bottom: 34, left: 46 };
     const cw = w - pad.left - pad.right;
     const ch = h - pad.top - pad.bottom;
-    const maxE = Math.max(...rows.map(r => r.edges), 1) * 1.35;
-    const maxS = Math.max(...rows.map(r => r.wp_shippers), 1) * 1.22;
+    const maxE = niceAxisMax(Math.max(...rows.map(r => r.edges), 0), 1.35);
+    const maxS = niceAxisMax(Math.max(...rows.map(r => r.wp_shippers), 1), 1.22);
 
     ctx.fillStyle = theme.card;
     ctx.fillRect(0, 0, w, h);
@@ -126,9 +145,9 @@ export function createChartsView(state) {
       ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = theme.muted; ctx.textAlign = "right"; ctx.textBaseline = "middle";
-      ctx.fillText(Math.round((maxE * i) / 4), pad.left - 6, y);
+      ctx.fillText(formatAxisTick((maxE * i) / 4), pad.left - 6, y);
       ctx.fillStyle = theme.error; ctx.textAlign = "left";
-      ctx.fillText(((maxS * i) / 4).toFixed(0), w - pad.right + 6, y);
+      ctx.fillText(formatAxisTick((maxS * i) / 4), w - pad.right + 6, y);
     }
 
     const slotW = cw / rows.length;
@@ -142,21 +161,25 @@ export function createChartsView(state) {
       const y = pad.top + ch - bh;
       trafficSlotRects.push({ x: cx - slotW * 0.45, y: pad.top, w: slotW * 0.9, h: ch, row: r });
 
-      ctx.fillStyle = theme.chart1;
-      ctx.globalAlpha = 0.72;
-      ctx.beginPath(); ctx.roundRect(cx - barW / 2, y, barW, bh, [8, 8, 0, 0]); ctx.fill();
-      ctx.globalAlpha = 1;
+      if (bh > 0) {
+        const radius = Math.min(8, bh);
+        ctx.fillStyle = theme.chart1;
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath(); ctx.roundRect(cx - barW / 2, y, barW, bh, [radius, radius, 0, 0]); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
 
+      const edgeLabel = formatAxisTick(r.edges);
       ctx.font = "700 11px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.textAlign = "center";
       if (bh >= 28) {
         ctx.fillStyle = "#FFFFFF";
         ctx.textBaseline = "top";
-        ctx.fillText(`${r.edges}`, cx, y + 7);
+        ctx.fillText(edgeLabel, cx, y + 7);
       } else {
         ctx.fillStyle = theme.fg;
         ctx.textBaseline = "bottom";
-        ctx.fillText(`${r.edges}`, cx, y - 4);
+        ctx.fillText(edgeLabel, cx, y - 4);
       }
 
       ctx.fillStyle = theme.muted;
@@ -193,7 +216,8 @@ export function createChartsView(state) {
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     const hit = algoBarRects.find(b => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
     if (hit) {
-      algoTip.innerHTML = `<div style="font-weight:650;color:${hit.color};">${hit.row.algorithm}</div><div>Số Shipper: <b>${hit.row.shippers}</b></div><div class="mono">Thời gian: ${hit.row.elapsed_ms.toFixed(3)} ms</div><div class="muted">${hit.row.note}</div>`;
+      const orderCount = state.result?.num_orders ?? 0;
+      algoTip.innerHTML = `<div style="font-weight:650;color:${hit.color};">${hit.row.algorithm}</div><div>Quy mô: <b>${orderCount} đơn</b> · Shipper: <b>${hit.row.shippers}</b></div><div class="mono">Thời gian: ${hit.row.elapsed_ms.toFixed(3)} ms</div><div class="muted">${hit.row.note}</div>`;
       algoTip.style.left = `${Math.min(r.width - 210, mx + 12)}px`;
       algoTip.style.top = `${Math.max(8, my - 12)}px`;
       algoTip.classList.remove("hidden");
@@ -206,7 +230,7 @@ export function createChartsView(state) {
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     const hit = trafficSlotRects.find(s => mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + s.h);
     if (hit) {
-      trafficTip.innerHTML = `<div style="font-weight:650;">${hit.row.scenario}</div><div>Cạnh xung đột |E|: <b>${hit.row.edges}</b></div><div>Welsh-Powell: <b>${hit.row.wp_shippers} Shipper</b> (${hit.row.wp_ms} ms)</div><div>DSATUR: <b>${hit.row.dsatur_shippers} Shipper</b></div>`;
+      trafficTip.innerHTML = `<div style="font-weight:650;">${hit.row.scenario}</div><div>Cạnh xung đột |E|: <b>${hit.row.edges.toLocaleString("vi-VN")}</b></div><div>Welsh-Powell: <b>${hit.row.wp_shippers} Shipper</b> (${hit.row.wp_ms} ms)</div><div>DSATUR: <b>${hit.row.dsatur_shippers} Shipper</b></div>`;
       trafficTip.style.left = `${Math.min(r.width - 220, mx + 12)}px`;
       trafficTip.style.top = `${Math.max(8, my - 12)}px`;
       trafficTip.classList.remove("hidden");
@@ -226,7 +250,7 @@ export function createChartsView(state) {
         <td class="mono num" style="font-weight:600;">${r.shippers}</td>
         <td class="mono num">${r.elapsed_ms.toFixed(3)}</td>
         <td class="num muted">${r.note}</td>
-      </tr>`).join("") + (algo_comparison.clique_lower_bound !== null ? `
+      </tr>`).join("") + (algo_comparison.clique_lower_bound != null ? `
       <tr style="background:var(--bg);">
         <td style="font-weight:650;">Cận dưới Clique ω(G)</td>
         <td class="mono num accent-ok" style="font-weight:700;">${algo_comparison.clique_lower_bound}</td>
@@ -237,7 +261,7 @@ export function createChartsView(state) {
     trafficTbody.innerHTML = traffic_rows.map(r => `
       <tr>
         <td style="font-weight:500;">${r.scenario}</td>
-        <td class="mono num">${r.edges}</td>
+        <td class="mono num">${r.edges.toLocaleString("vi-VN")}</td>
         <td class="mono num accent-primary" style="font-weight:600;">${r.wp_shippers}</td>
         <td class="mono num">${r.dsatur_shippers}</td>
       </tr>`).join("");

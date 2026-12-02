@@ -407,8 +407,27 @@
           <label class="radio-row"><input type="radio" name="dataSource" value="upload" /><span>Tải file CSV / Excel (.xlsx)</span></label>
 
           <div id="randomConfigBox" class="sub-box hidden">
-            <div class="range-head"><span>Số đơn (N)</span><b id="randNVal" class="mono">40 đơn</b></div>
-            <input id="randNSlider" type="range" min="10" max="500" step="10" value="40" />
+            <div class="range-head" style="align-items:center;">
+              <span>Số đơn (N)</span>
+              <b id="randNVal" class="mono accent-primary">40 đơn</b>
+            </div>
+            <input id="randNSlider" type="range" min="1" max="500" step="1" value="40" aria-label="Thanh kéo số đơn (bước 1 đơn)" />
+            <div class="inline-row">
+              <label for="randNInput" class="muted">Nhập số đơn</label>
+              <input
+                id="randNInput"
+                type="number"
+                min="1"
+                max="500"
+                step="1"
+                value="40"
+                inputmode="numeric"
+                aria-label="Nhập số đơn tùy ý từ 1 đến 500"
+                class="seed-input mono"
+                style="width:78px;text-align:center;"
+              />
+              <span class="hint-text ml-auto">1–500 đơn</span>
+            </div>
             <label class="check-row"><input id="randPeakCheck" type="checkbox" checked /><span>Giờ cao điểm (75% tập trung)</span></label>
             <div class="inline-row">
               <span>Seed</span>
@@ -487,6 +506,6 @@
   <div id="globalToast" class="global-toast hidden" role="status"></div>
 
   <script src="/vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="/js/main.js?v=6"></script>
+  <script type="module" src="/js/main.js?v=7"></script>
 </body>
 </html>

@@ -37,7 +37,13 @@ from core.algorithms import (
 from core.benchmark import run_ordering_comparison, run_traffic_scenario_benchmark
 from core.graph_builder import build_conflict_graph, count_edges
 from core.models import Order, min_to_time_str, time_str_to_min, validate_orders
-from services.data_generator import ensure_large_dataset_exists, generate_random_hcm_orders
+from services.data_generator import (
+    MAX_RANDOM_ORDERS,
+    MIN_RANDOM_ORDERS,
+    clamp_random_order_count,
+    ensure_large_dataset_exists,
+    generate_random_hcm_orders,
+)
 from services.data_loader import (
     export_schedule_to_excel,
     load_orders_from_csv,
@@ -179,8 +185,10 @@ async def api_benchmark_scale(request: Request) -> JSONResponse:
     ensure_large_dataset_exists()
     rows: list[dict] = []
     for raw_n in scales:
+        if isinstance(raw_n, bool):
+            return JSONResponse({"errors": [f"Mốc quy mô không hợp lệ: {raw_n!r}"]}, status_code=400)
         try:
-            n = max(5, min(500, int(raw_n)))
+            n = clamp_random_order_count(int(raw_n))
         except (TypeError, ValueError):
             return JSONResponse({"errors": [f"Mốc quy mô không hợp lệ: {raw_n!r}"]}, status_code=400)
         if n == 12:
@@ -227,15 +235,26 @@ async def api_generate_orders(request: Request) -> JSONResponse:
     body, err_resp = await _read_json_body(request)
     if err_resp is not None:
         return err_resp
+    raw_n = body.get("n", 40)
+    raw_seed = body.get("seed", 42)
+    if isinstance(raw_n, bool) or isinstance(raw_seed, bool):
+        return JSONResponse({"errors": ["Số lượng đơn (n) và seed phải là số nguyên."]}, status_code=400)
+    if isinstance(raw_n, float) and not raw_n.is_integer():
+        return JSONResponse({"errors": ["Số lượng đơn (n) phải là số nguyên."]}, status_code=400)
+    if isinstance(raw_seed, float) and not raw_seed.is_integer():
+        return JSONResponse({"errors": ["Tham số seed phải là số nguyên."]}, status_code=400)
     try:
-        n = max(5, min(500, int(body.get("n", 40))))
-        seed = int(body.get("seed", 42))
+        n = clamp_random_order_count(int(raw_n))
+        seed = int(raw_seed)
     except (TypeError, ValueError):
         return JSONResponse({"errors": ["Số lượng đơn (n) và seed phải là số nguyên."]}, status_code=400)
     peak_hour = bool(body.get("peak_hour", True))
     orders = generate_random_hcm_orders(n, peak_hour=peak_hour, seed=seed)
     return JSONResponse(
         {
+            "n": n,
+            "min_orders": MIN_RANDOM_ORDERS,
+            "max_orders": MAX_RANDOM_ORDERS,
             "orders": [_order_to_dict(o) for o in orders],
             "label": f"Sinh cụm ({n} đơn · seed={seed})",
         }
