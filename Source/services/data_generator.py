@@ -1,4 +1,4 @@
-"""Bộ sinh đơn hàng ngẫu nhiên theo 14 cụm quận trung tâm TP.HCM (phục vụ thực nghiệm 10–500 đơn)."""
+"""Bộ sinh đơn hàng ngẫu nhiên theo 14 cụm quận trung tâm TP.HCM (hỗ trợ sinh tùy ý 1–500 đơn)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,14 @@ import random
 from config import DEFAULT_SERVICE_MIN, LARGE_DATA_PATH
 from core.models import Order
 from services.data_loader import save_orders_to_csv
+
+MIN_RANDOM_ORDERS = 1
+MAX_RANDOM_ORDERS = 500
+
+
+def clamp_random_order_count(n: int) -> int:
+    """Chuẩn hóa số đơn sinh ngẫu nhiên về khoảng hợp lệ [MIN_RANDOM_ORDERS, MAX_RANDOM_ORDERS]."""
+    return max(MIN_RANDOM_ORDERS, min(MAX_RANDOM_ORDERS, int(n)))
 
 HCM_DISTRICT_CLUSTERS: list[tuple[str, float, float]] = [
     ("Quận 1", 10.7756, 106.7004),
@@ -61,7 +69,7 @@ def generate_random_hcm_orders(
 
     # Xáo trộn để thứ tự gốc không bị sắp theo start_min (đảm bảo công bằng khi so với Greedy thuần)
     rng.shuffle(raw_items)
-    width = 3 if n >= 100 else 2
+    width = max(2, len(str(n)))
 
     return [
         Order(

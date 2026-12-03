@@ -11,7 +11,7 @@ import {
   solveSchedule,
   uploadOrdersFile,
 } from "./api.js?v=3";
-import { createChartsView } from "./chartsView.js?v=3";
+import { createChartsView } from "./chartsView.js?v=4";
 import { createEditorView } from "./editorView.js?v=2";
 import { createGraphView } from "./graphView.js?v=2";
 import { createMapView } from "./mapView.js?v=4";
@@ -37,8 +37,63 @@ const state = {
 
 let graphView, mapView, editorView, chartsView;
 let solveSeq = 0;
+let randomGenSeq = 0;
+let lastRandomSignature = "";
 let debounceTimer = null;
 let toastTimer = null;
+
+const MIN_RANDOM_ORDERS = 1;
+const MAX_RANDOM_ORDERS = 500;
+const DEFAULT_RANDOM_ORDERS = 40;
+
+function clampRandomOrderCount(rawValue, fallback = DEFAULT_RANDOM_ORDERS) {
+  const parsed = Number.parseInt(String(rawValue ?? "").trim(), 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(MIN_RANDOM_ORDERS, Math.min(MAX_RANDOM_ORDERS, parsed));
+}
+
+function syncRandomOrderCount(rawValue, { updateSlider = true, updateInput = true } = {}) {
+  const sliderEl = document.getElementById("randNSlider");
+  const inputEl = document.getElementById("randNInput");
+  const valEl = document.getElementById("randNVal");
+  const fallback = Number.parseInt(sliderEl?.value || String(DEFAULT_RANDOM_ORDERS), 10) || DEFAULT_RANDOM_ORDERS;
+  const clamped = clampRandomOrderCount(rawValue, fallback);
+  if (updateSlider && sliderEl) sliderEl.value = String(clamped);
+  if (updateInput && inputEl) inputEl.value = String(clamped);
+  if (valEl) valEl.textContent = `${clamped} đơn`;
+  return clamped;
+}
+
+function isRandomSourceSelected() {
+  return document.querySelector('input[name="dataSource"]:checked')?.value === "random";
+}
+
+function getCurrentRandomParams() {
+  const inputEl = document.getElementById("randNInput");
+  const sliderEl = document.getElementById("randNSlider");
+  const rawText = inputEl ? inputEl.value.trim() : "";
+  const parsed = Number.parseInt(rawText, 10);
+  const wasClamped = Number.isFinite(parsed) && (parsed < MIN_RANDOM_ORDERS || parsed > MAX_RANDOM_ORDERS);
+  const n = syncRandomOrderCount(rawText !== "" ? rawText : sliderEl?.value);
+  const peak = Boolean(document.getElementById("randPeakCheck")?.checked);
+  const seed = Number.parseInt(document.getElementById("randSeedInput")?.value || "42", 10) || 42;
+  return { n, peak, seed, wasClamped, signature: `${n}|${peak ? 1 : 0}|${seed}` };
+}
+
+async function generateAndSolveRandom({ toastPrefix = "Đã sinh", force = true } = {}) {
+  const { n, peak, seed, wasClamped, signature } = getCurrentRandomParams();
+  if (!force && signature === lastRandomSignature) return;
+  const myGenSeq = ++randomGenSeq;
+  const data = await generateOrders(n, peak, seed);
+  if (myGenSeq !== randomGenSeq) return;
+  lastRandomSignature = signature;
+  state.orders = data.orders;
+  state.dataLabel = data.label;
+  await runSolve(true);
+  if (myGenSeq !== randomGenSeq) return;
+  const clampNote = wasClamped ? ` (giới hạn ${MIN_RANDOM_ORDERS}–${MAX_RANDOM_ORDERS})` : "";
+  showToast(`${toastPrefix} ${data.orders.length} đơn cụm TP.HCM (seed=${seed})${clampNote}.`);
+}
 
 export function nextUniqueOrderId(orders) {
   let maxNum = 0;
@@ -229,20 +284,15 @@ function bindGlobalEvents() {
       document.getElementById("uploadConfigBox").classList.toggle("hidden", radio.value !== "upload");
       try {
         if (radio.value === "sample12") {
+          lastRandomSignature = "";
           await loadSampleAndSolve();
           showToast("Đã nạp 12 đơn chuẩn TP.HCM.");
         } else if (radio.value === "large100") {
+          lastRandomSignature = "";
           await loadLargeAndSolve();
           showToast("Đã nạp tập thực nghiệm 100 đơn TP.HCM.");
         } else if (radio.value === "random") {
-          const n = Number(document.getElementById("randNSlider").value);
-          const peak = document.getElementById("randPeakCheck").checked;
-          const seed = Number(document.getElementById("randSeedInput").value) || 42;
-          const data = await generateOrders(n, peak, seed);
-          state.orders = data.orders;
-          state.dataLabel = data.label;
-          await runSolve(true);
-          showToast(`Đã sinh ${n} đơn cụm TP.HCM (seed=${seed}).`);
+          await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: true });
         }
       } catch (err) {
         showToast(err.message, "err");
@@ -250,19 +300,76 @@ function bindGlobalEvents() {
     });
   });
 
-  document.getElementById("randNSlider").addEventListener("input", e => {
-    document.getElementById("randNVal").textContent = `${e.target.value} đơn`;
+  const randSlider = document.getElementById("randNSlider");
+  const randInput = document.getElementById("randNInput");
+
+  // Đồng bộ 2 chiều: Kéo thanh trượt (bước 1 đơn) -> cập nhật ô nhập & nhãn
+  randSlider.addEventListener("input", e => {
+    syncRandomOrderCount(e.target.value, { updateSlider: false, updateInput: true });
+  });
+  randSlider.addEventListener("change", async e => {
+    syncRandomOrderCount(e.target.value, { updateSlider: true, updateInput: true });
+    if (!isRandomSourceSelected()) return;
+    try {
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: false });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  // Đồng bộ 2 chiều: Nhập số đơn tùy ý -> cập nhật thanh trượt & nhãn ngay khi gõ
+  randInput.addEventListener("input", e => {
+    const raw = e.target.value.trim();
+    if (raw === "") return;
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return;
+    syncRandomOrderCount(parsed, { updateSlider: true, updateInput: false });
+  });
+  randInput.addEventListener("change", async e => {
+    syncRandomOrderCount(e.target.value, { updateSlider: true, updateInput: true });
+    if (!isRandomSourceSelected()) return;
+    try {
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: false });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  randInput.addEventListener("blur", e => {
+    syncRandomOrderCount(e.target.value, { updateSlider: true, updateInput: true });
+  });
+  randInput.addEventListener("keydown", async e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    syncRandomOrderCount(e.target.value, { updateSlider: true, updateInput: true });
+    if (!isRandomSourceSelected()) return;
+    try {
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+
+  document.getElementById("randPeakCheck").addEventListener("change", async () => {
+    if (!isRandomSourceSelected()) return;
+    try {
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  });
+  document.getElementById("randSeedInput").addEventListener("keydown", async e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (!isRandomSourceSelected()) return;
+    try {
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh lại", force: true });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
   });
   document.getElementById("regenRandomBtn").addEventListener("click", async () => {
     try {
-      const n = Number(document.getElementById("randNSlider").value);
-      const peak = document.getElementById("randPeakCheck").checked;
-      const seed = Number(document.getElementById("randSeedInput").value) || 42;
-      const data = await generateOrders(n, peak, seed);
-      state.orders = data.orders;
-      state.dataLabel = data.label;
-      await runSolve(true);
-      showToast(`Đã sinh lại ${n} đơn (seed=${seed}).`);
+      await generateAndSolveRandom({ toastPrefix: "Đã sinh lại", force: true });
     } catch (err) {
       showToast(err.message, "err");
     }
@@ -301,6 +408,14 @@ function bindGlobalEvents() {
   });
   document.getElementById("runColoringBtn").addEventListener("click", async () => {
     try {
+      if (isRandomSourceSelected()) {
+        const { signature } = getCurrentRandomParams();
+        if (signature !== lastRandomSignature) {
+          await generateAndSolveRandom({ toastPrefix: "Đã sinh", force: true });
+          setDrawerOpen(false);
+          return;
+        }
+      }
       await runSolve(false);
       setDrawerOpen(false);
     } catch { /* toast đã hiển thị */ }
