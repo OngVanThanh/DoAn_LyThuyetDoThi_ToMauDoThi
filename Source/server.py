@@ -357,7 +357,8 @@ async def api_solve(request: Request) -> JSONResponse:
     depot_lat = float(DEPOT_HCMUE["lat"])
     depot_lon = float(DEPOT_HCMUE["lon"])
     allow_google_depot = bool(use_google and api_key and len(orders) <= GOOGLE_MATRIX_MAX_ORDERS)
-    allow_osrm_depot = (not allow_google_depot) and len(orders) <= 30
+    # Giữ /api/solve phản hồi tức thì (< 50 ms) bằng Haversine x1.3; tuyến OSRM bám phố thật do /api/map/routes đảm nhiệm
+    allow_osrm_depot = False
 
     shipper_schedules: list[dict] = []
     for sid in sorted(groups.keys()):

@@ -243,6 +243,6 @@ def test_google_polyline_decoder_and_dir_url():
     ]
     url = build_google_maps_dir_url(shift)
     assert url.startswith("https://www.google.com/maps/dir/?")
-    assert "origin=10.772500%2C106.698000" in url
-    assert "waypoints=10.818500%2C106.658800" in url
+    assert "origin=10.761300%2C106.682200" in url
+    assert "waypoints=10.772500%2C106.698000%7C10.818500%2C106.658800" in url
     assert "destination=10.787500%2C106.705300" in url

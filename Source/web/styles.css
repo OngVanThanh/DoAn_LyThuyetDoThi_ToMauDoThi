@@ -1136,6 +1136,113 @@ details.shift-card summary::-webkit-details-marker { display: none; }
   flex: 1 1 auto;
   min-height: 0;
 }
+/* Tab 3 Add-Row Modal (Google Maps Link / Mini Leaflet Picker) */
+.add-row-modal-box {
+  width: min(880px, 95vw);
+  max-height: 88vh;
+}
+.add-row-modal-body {
+  padding: 14px 16px;
+}
+.add-row-split {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.add-row-form-col, .add-row-map-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.add-row-section-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--fg);
+}
+.add-row-search-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.add-row-search-row .full-input {
+  flex: 1;
+  min-width: 0;
+}
+.add-row-dropdown {
+  top: calc(100% + 4px);
+  bottom: auto;
+  z-index: 1200;
+}
+.add-row-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.add-row-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.add-row-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.add-row-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.add-row-map-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 295px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+.editor-picker-map {
+  width: 100%;
+  height: 100%;
+  min-height: 295px;
+  background: var(--bg);
+  cursor: crosshair;
+}
+.add-row-map-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 900;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sidebar);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  font-size: 11px;
+  color: var(--fg);
+}
+.add-row-modal-footer {
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .global-toast {
   position: fixed;
   right: 20px;
@@ -1168,4 +1275,6 @@ details.shift-card summary::-webkit-details-marker { display: none; }
   .graph-col { min-height: 440px; }
   .half-card { min-height: 260px; }
   .tab4-grid .panel-col { min-height: 280px; }
+  .add-row-split { grid-template-columns: 1fr; }
+  .add-row-map-wrap, .editor-picker-map { min-height: 240px; }
 }

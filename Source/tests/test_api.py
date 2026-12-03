@@ -46,6 +46,8 @@ def test_index_and_static_assets(base_url: str):
     r_index = requests.get(f"{base_url}/", timeout=5)
     assert r_index.status_code == 200
     assert "Phân bổ Shipper TP.HCM" in r_index.text
+    for elem_id in ("editorAddRowBtn", "addRowModalBackdrop", "editorPickerMap", "addRowSearchInput", "confirmAddRowBtn"):
+        assert elem_id in r_index.text
 
     r_css = requests.get(f"{base_url}/styles.css", timeout=5)
     assert r_css.status_code == 200
@@ -318,3 +320,92 @@ def test_geocoding_3_in_1_and_local_leaflet_bundle(base_url: str, monkeypatch):
     r_rev = requests.get(f"{base_url}/api/geocode/reverse", params={"lat": 10.7725, "lon": 106.6980}, timeout=5)
     assert r_rev.status_code == 200
     assert "Quận 1" in r_rev.json()["address"]
+
+
+def test_generate_one_order_and_depot_su_pham_routes(base_url: str):
+    """Kiểm thử sinh n = 1 đơn ở /api/orders/generate và xác minh điểm xuất phát ĐH Sư phạm TP.HCM trong /api/map/routes & link Google Maps."""
+    gen1 = requests.post(
+        f"{base_url}/api/orders/generate",
+        json={"n": 1, "peak_hour": True, "seed": 42},
+        timeout=10,
+    )
+    assert gen1.status_code == 200
+    one_orders = gen1.json()["orders"]
+    assert len(one_orders) == 1
+    assert one_orders[0]["id"] == "DH01"
+
+    solve1 = requests.post(
+        f"{base_url}/api/solve",
+        json={"orders": one_orders, "speed_kmh": 25, "service_min": 5, "algorithm": "welsh_powell", "use_google": False},
+        timeout=10,
+    )
+    assert solve1.status_code == 200
+    s1_data = solve1.json()
+    assert s1_data["num_orders"] == 1
+    assert s1_data["num_shippers"] == 1
+    assert s1_data["is_valid"] is True
+
+    # Kiểm tra /api/map/routes và link Google Maps có điểm xuất phát ĐH Sư phạm TP.HCM (10.7613, 106.6822)
+    r_routes = requests.post(
+        f"{base_url}/api/map/routes",
+        json={"orders": one_orders, "colors": s1_data["colors"], "selected_shipper": "ALL", "draw_routes": False},
+        timeout=10,
+    )
+    assert r_routes.status_code == 200
+    routes = r_routes.json()["routes"]
+    assert len(routes) == 1
+    route0 = routes[0]
+    assert route0["depot"]["name"] == "ĐH Sư phạm TP.HCM"
+    assert abs(route0["depot"]["lat"] - 10.7613) < 1e-4
+    assert abs(route0["depot"]["lon"] - 106.6822) < 1e-4
+    assert len(route0["legs"]) == 1
+    assert route0["legs"][0]["from_id"] == "DHSP"
+    assert route0["legs"][0]["from_name"] == "ĐH Sư phạm TP.HCM"
+    assert route0["legs"][0]["to_id"] == "DH01"
+    assert route0["stops"][0]["leg_km"] > 0
+    assert route0["google_maps_url"].startswith("https://www.google.com/maps/dir/?")
+    assert "origin=10.761300%2C106.682200" in route0["google_maps_url"]
+    assert f"destination={one_orders[0]['lat']:.6f}%2C{one_orders[0]['lon']:.6f}" in route0["google_maps_url"]
+    assert s1_data["shipper_schedules"][0]["google_maps_url"] == route0["google_maps_url"]
+
+
+def test_tab3_editor_picker_assets_and_short_gmaps_link(base_url: str, monkeypatch):
+    """Kiểm tra JS Tab 3 có tích hợp parse-gmaps, search, reverse, invalidateSize và giải mã link rút gọn maps.app.goo.gl."""
+    from services import geocoding_service
+
+    geocoding_service.clear_geocoding_cache()
+
+    r_editor_js = requests.get(f"{base_url}/js/editorView.js", timeout=5)
+    assert r_editor_js.status_code == 200
+    for token in ("addRowModalBackdrop", "editorPickerMap", "invalidateSize", "parseGoogleMapsUrlApi", "searchAddressOrGmaps", "reverseGeocodeCoord"):
+        assert token in r_editor_js.text
+
+    class _FakeResp:
+        def __init__(self, url: str):
+            self.url = url
+
+        def close(self) -> None:
+            pass
+
+    orig_get = requests.get
+
+    def _mock_shortlink(url, *args, **kwargs):
+        if "maps.app.goo.gl" in str(url):
+            return _FakeResp(
+                "https://www.google.com/maps/place/Dinh+%C4%90%E1%BB%99c+L%E1%BA%ADp/"
+                "@10.7769,106.6953,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d10.77690!4d106.69530"
+            )
+        return orig_get(url, *args, **kwargs)
+
+    monkeypatch.setattr(geocoding_service.requests, "get", _mock_shortlink)
+
+    r_short = requests.post(
+        f"{base_url}/api/geocode/parse-gmaps",
+        json={"url": "https://maps.app.goo.gl/TestShortLink123"},
+        timeout=5,
+    )
+    assert r_short.status_code == 200
+    body = r_short.json()
+    assert abs(body["lat"] - 10.7769) < 1e-4
+    assert abs(body["lon"] - 106.6953) < 1e-4
+    assert "Dinh" in body["name"]

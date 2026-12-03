@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Phân bổ Shipper TP.HCM — Tô màu Đồ thị</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <!-- ==================== FULL SINGLE-SCREEN SHELL (100vh) ==================== -->
@@ -229,7 +229,7 @@
                 <div class="card-sub">Định dạng giờ HH:MM · Tự động kiểm tra trùng mã, ngược giờ &amp; tọa độ</div>
               </div>
               <div class="btn-row">
-                <button id="editorAddRowBtn" type="button" class="pill-btn">+ Thêm dòng</button>
+                <button id="editorAddRowBtn" type="button" class="pill-btn">+ Thêm dòng mới</button>
                 <button id="editorSaveCsvBtn" type="button" class="pill-btn">Lưu CSV mẫu</button>
                 <button id="editorResetBtn" type="button" class="pill-btn">Khôi phục 12 đơn</button>
                 <button id="editorApplyBtn" type="button" class="pill-btn primary">Áp dụng &amp; Tô màu</button>
@@ -479,6 +479,86 @@
           </thead>
           <tbody id="scaleModalBody"></tbody>
         </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3 ADD ROW MODAL (GOOGLE MAPS LINK / MINI MAP) ==================== -->
+  <div id="addRowModalBackdrop" class="modal-backdrop hidden">
+    <div class="apple-card modal-box add-row-modal-box" role="dialog" aria-modal="true" aria-labelledby="addRowModalTitle">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div id="addRowModalTitle" class="card-title">Thêm dòng đơn hàng mới</div>
+          <div class="card-sub">Chọn địa điểm song song bằng Link Google Maps / Tìm địa chỉ TP.HCM hoặc click Bản đồ mini</div>
+        </div>
+        <div class="btn-row">
+          <span id="addRowIdBadge" class="sp-badge" style="background:var(--primary);">DH13</span>
+          <button id="closeAddRowModalBtn" type="button" class="icon-btn small" aria-label="Đóng">×</button>
+        </div>
+      </div>
+
+      <div class="add-row-modal-body scroll-body">
+        <div class="add-row-split">
+          <div class="add-row-form-col">
+            <div class="add-row-section-title">Cách 1 · Dán Link Google Maps / Tìm địa chỉ TP.HCM</div>
+            <div class="search-wrap add-row-search-wrap">
+              <div class="add-row-search-row">
+                <input id="addRowSearchInput" type="text" class="full-input" autocomplete="off"
+                  placeholder="Dán link Google Maps (kể cả maps.app.goo.gl) hoặc tìm địa chỉ…" />
+                <button id="addRowParseBtn" type="button" class="pill-btn">Đọc / Tìm</button>
+              </div>
+              <div id="addRowSearchResults" class="search-dropdown add-row-dropdown hidden"></div>
+            </div>
+            <div id="addRowGeocodeStatus" class="hint-text">Hỗ trợ link đầy đủ, link rút gọn maps.app.goo.gl, tọa độ lat, lon hoặc tên địa danh TP.HCM.</div>
+
+            <div class="add-row-fields">
+              <label class="add-row-field">
+                <span class="field-lbl">Địa chỉ giao hàng</span>
+                <input id="addRowAddrInput" type="text" class="full-input" placeholder="Tự gợi ý khi đọc link hoặc click bản đồ…" />
+              </label>
+
+              <div class="add-row-grid-2">
+                <label class="add-row-field">
+                  <span class="field-lbl">Vĩ độ (Lat)</span>
+                  <input id="addRowLatInput" type="text" class="full-input mono" placeholder="10.77250" />
+                </label>
+                <label class="add-row-field">
+                  <span class="field-lbl">Kinh độ (Lon)</span>
+                  <input id="addRowLonInput" type="text" class="full-input mono" placeholder="106.69800" />
+                </label>
+              </div>
+
+              <div class="add-row-grid-2">
+                <label class="add-row-field">
+                  <span class="field-lbl">Giờ bắt đầu (HH:MM)</span>
+                  <input id="addRowStartInput" type="text" class="full-input mono" value="09:00" />
+                </label>
+                <label class="add-row-field">
+                  <span class="field-lbl">Giờ kết thúc (HH:MM)</span>
+                  <input id="addRowEndInput" type="text" class="full-input mono" value="09:30" />
+                </label>
+              </div>
+            </div>
+
+            <div id="addRowModalError" class="inline-msg err hidden" style="text-align:left;"></div>
+          </div>
+
+          <div class="add-row-map-col">
+            <div class="add-row-map-head">
+              <span class="add-row-section-title">Cách 2 · Bản đồ Leaflet Tối giản mini</span>
+              <span id="addRowMapModeTag" class="sp-count-pill">Esri Gray Canvas</span>
+            </div>
+            <div class="add-row-map-wrap">
+              <div id="editorPickerMap" class="editor-picker-map"></div>
+              <div class="add-row-map-hint">Click trực tiếp để thả ghim lấy Lat, Lon &amp; tự gợi ý tên đường</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="add-row-modal-footer">
+        <button id="cancelAddRowBtn" type="button" class="pill-btn">Hủy</button>
+        <button id="confirmAddRowBtn" type="button" class="pill-btn primary">+ Thêm vào bảng</button>
       </div>
     </div>
   </div>

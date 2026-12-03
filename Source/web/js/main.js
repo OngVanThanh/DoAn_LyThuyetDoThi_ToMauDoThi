@@ -12,9 +12,9 @@ import {
   uploadOrdersFile,
 } from "./api.js?v=3";
 import { createChartsView } from "./chartsView.js?v=4";
-import { createEditorView } from "./editorView.js?v=2";
+import { createEditorView } from "./editorView.js?v=3";
 import { createGraphView } from "./graphView.js?v=2";
-import { createMapView } from "./mapView.js?v=4";
+import { createMapView } from "./mapView.js?v=5";
 
 const TAB_META = {
   tab1: { title: "Đồ thị & Lịch trình" },
@@ -259,6 +259,7 @@ function bindGlobalEvents() {
     if (e.key === "Escape") {
       if (state.drawerOpen) setDrawerOpen(false);
       document.getElementById("scaleModalBackdrop").classList.add("hidden");
+      editorView.closeAddRowModal();
     }
   });
 
@@ -269,6 +270,7 @@ function bindGlobalEvents() {
     html.setAttribute("data-theme", next);
     if (state.activeTab === "tab1") graphView.draw();
     mapView.syncTheme();
+    editorView.syncTheme();
     if (state.activeTab === "tab4") chartsView.drawAll();
   });
 
@@ -544,7 +546,8 @@ async function boot() {
       await loadSampleAndSolve();
       showToast("Đã khôi phục 12 đơn gốc TP.HCM.");
     },
-    nextUniqueOrderId
+    nextUniqueOrderId,
+    newRow => showToast(`Đã chèn ${newRow.id} vào bảng (bấm "Áp dụng & Tô màu" để cập nhật đồ thị).`)
   );
   chartsView = createChartsView(state);
 
