@@ -1,8 +1,9 @@
-/** Tab 1: Đồ thị xung đột kéo thả + Chạy từng bước Welsh-Powell + Lịch trình Shipper + Bảng bậc đỉnh. */
+/** Tab 1: Đồ thị xung đột kéo thả + Chạy từng bước Welsh-Powell + Ma trận kề + Bảng bậc đỉnh. */
 
 import { escapeHtml, getThemeColors } from "./api.js?v=3";
 
 const PYVIS_MAX_ORDERS = 60;
+const MATRIX_MAX_ORDERS = 40;
 
 export function createGraphView(state) {
   const canvas = document.getElementById("graphCanvas");
@@ -13,7 +14,8 @@ export function createGraphView(state) {
   const resetBtn = document.getElementById("resetLayoutBtn");
   const guardBanner = document.getElementById("pyvisGuardBanner");
   const orderTbody = document.getElementById("visitOrderTableBody");
-  const scheduleBox = document.getElementById("scheduleAccordion");
+  const adjMatrixWrap = document.getElementById("adjMatrixWrap");
+  const adjMatrixMeta = document.getElementById("adjMatrixMeta");
 
   let nodes = [];
   let subset = [];
@@ -165,7 +167,7 @@ export function createGraphView(state) {
   function renderTablesAndSchedule() {
     const res = state.result;
     if (!res) return;
-    const { orders, degrees, colors, shipper_colors, visit_order, shipper_schedules } = res;
+    const { orders, degrees, colors, shipper_colors, visit_order } = res;
 
     orderTbody.innerHTML = visit_order.map((u, step) => {
       const o = orders[u];
@@ -190,49 +192,61 @@ export function createGraphView(state) {
       });
     });
 
-    scheduleBox.innerHTML = shipper_schedules.map((group, gIdx) => {
-      const firstStop = group.stops[0];
-      const depotKm = Number(group.depot_km ?? 0);
-      const depotMin = Number(group.depot_travel_min ?? 0);
-      const departStr = group.depot_depart_time || group.depart_time || "";
-      const depotLegHtml = firstStop
-        ? `<div class="stop-row" style="border-bottom:1px dashed var(--border, rgba(128,128,128,0.22));padding-bottom:6px;margin-bottom:4px;">
-            <span class="stop-main">🏫 <b>ĐH Sư phạm TP.HCM</b> → <span class="mono muted">#1</span> <b>${escapeHtml(firstStop.id)}</b></span>
-            <span class="mono muted">${departStr ? `Rời ${escapeHtml(departStr)} · ` : ""}${depotKm.toFixed(1)} km (~${Math.round(depotMin)}p)</span>
-          </div>`
-        : "";
+    if (!adjMatrixWrap) return;
+    const n = res.num_orders;
+    const matIndices = n > MATRIX_MAX_ORDERS
+      ? Array.from({ length: n }, (_, i) => i)
+          .sort((a, b) => (degrees[b] - degrees[a]) || (a - b))
+          .slice(0, MATRIX_MAX_ORDERS)
+          .sort((a, b) => a - b)
+      : Array.from({ length: n }, (_, i) => i);
 
-      const legsHtml = group.stops.map((st, k) => {
-        const legNote = k > 0
-          ? `<div class="leg-note">↓ Chạy ${st.leg_km.toFixed(1)} km (~${Math.round(st.travel_min)}p) + ${state.serviceMin}p bàn giao</div>`
-          : "";
-        return `
-          ${legNote}
-          <div class="stop-row">
-            <span class="stop-main"><span class="mono muted">#${st.step}</span> <b>${escapeHtml(st.id)}</b> · ${escapeHtml(st.address)}</span>
-            <span class="mono muted">${escapeHtml(st.start)}–${escapeHtml(st.end)}</span>
-          </div>`;
-      }).join("");
+    if (adjMatrixMeta) {
+      adjMatrixMeta.textContent = n > MATRIX_MAX_ORDERS
+        ? `Top ${matIndices.length}×${matIndices.length} / ${n} đỉnh`
+        : `${n}×${n} · 0/1`;
+    }
 
-      return `
-        <details class="shift-card" ${gIdx < 2 ? "open" : ""}>
-          <summary>
-            <span class="shift-left">
-              <span class="color-dot" style="background:${group.color}"></span>
-              <span>Shipper ${group.shipper_id}</span>
-              <span class="muted" style="font-weight:400;">· ${group.stops.length} đơn</span>
-            </span>
-            <span class="mono muted" style="font-weight:400;">${group.start}–${group.end}</span>
-          </summary>
-          <div class="shift-body">
-            <a class="shift-gmaps" href="${group.google_maps_url}" target="_blank" rel="noopener">
-              Mở lộ trình Shipper ${group.shipper_id} trên Google Maps ↗
-            </a>
-            ${depotLegHtml}
-            ${legsHtml}
-          </div>
-        </details>`;
+    const headerCells = matIndices.map(v => {
+      const o = orders[v];
+      const isSel = selectedNode === v;
+      return `<th class="adj-col-head mono${isSel ? " adj-sel-head" : ""}" data-node="${v}" title="${escapeHtml(o.id)} · ${escapeHtml(o.address)} (bậc ${degrees[v]})">${escapeHtml(o.id)}</th>`;
     }).join("");
+
+    const bodyRows = matIndices.map(u => {
+      const ou = orders[u];
+      const rowSel = selectedNode === u;
+      const cells = matIndices.map(v => {
+        const ov = orders[v];
+        const isSel = rowSel || selectedNode === v;
+        if (u === v) {
+          return `<td class="adj-cell adj-diag${isSel ? " adj-sel" : ""}" title="${escapeHtml(ou.id)} – ${escapeHtml(ov.id)}: Đường chéo chính (0)">0</td>`;
+        }
+        const hasEdge = adjSets[u]?.has(v);
+        if (hasEdge) {
+          return `<td class="adj-cell adj-one${isSel ? " adj-sel" : ""}" data-node="${u}" title="${escapeHtml(ou.id)} – ${escapeHtml(ov.id)}: Xung đột (1)">1</td>`;
+        }
+        return `<td class="adj-cell adj-zero${isSel ? " adj-sel" : ""}" data-node="${u}" title="${escapeHtml(ou.id)} – ${escapeHtml(ov.id)}: Không xung đột (0)">0</td>`;
+      }).join("");
+      return `<tr><th class="adj-row-head mono${rowSel ? " adj-sel-head" : ""}" data-node="${u}" title="${escapeHtml(ou.id)} · ${escapeHtml(ou.address)} (bậc ${degrees[u]})">${escapeHtml(ou.id)}</th>${cells}</tr>`;
+    }).join("");
+
+    adjMatrixWrap.innerHTML = `
+      <table class="adj-matrix-table">
+        <thead>
+          <tr><th class="adj-corner mono">A</th>${headerCells}</tr>
+        </thead>
+        <tbody>${bodyRows}</tbody>
+      </table>`;
+
+    adjMatrixWrap.querySelectorAll("[data-node]").forEach(el => {
+      el.addEventListener("click", () => {
+        const idx = Number(el.dataset.node);
+        selectedNode = selectedNode === idx ? -1 : idx;
+        renderTablesAndSchedule();
+        draw();
+      });
+    });
   }
 
   function update(resetPositions = false) {

@@ -249,13 +249,11 @@ export function createChartsView(state) {
         <td style="font-weight:500;">${r.algorithm}</td>
         <td class="mono num" style="font-weight:600;">${r.shippers}</td>
         <td class="mono num">${r.elapsed_ms.toFixed(3)}</td>
-        <td class="num muted">${r.note}</td>
       </tr>`).join("") + (algo_comparison.clique_lower_bound != null ? `
       <tr style="background:var(--bg);">
         <td style="font-weight:650;">Cận dưới Clique ω(G)</td>
         <td class="mono num accent-ok" style="font-weight:700;">${algo_comparison.clique_lower_bound}</td>
         <td class="mono num">—</td>
-        <td class="num muted">Ngưỡng tối ưu</td>
       </tr>` : "");
 
     trafficTbody.innerHTML = traffic_rows.map(r => `

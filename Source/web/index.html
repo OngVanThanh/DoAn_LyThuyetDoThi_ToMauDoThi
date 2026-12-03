@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Phân bổ Shipper TP.HCM — Tô màu Đồ thị</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <!-- ==================== FULL SINGLE-SCREEN SHELL (100vh) ==================== -->
@@ -91,7 +91,6 @@
               <div class="card-header">
                 <div class="card-title-wrap">
                   <div class="card-title">Đồ thị Xung đột G = (V, E)</div>
-                  <div class="card-sub">Kéo thả đỉnh · Di chuột xem bậc đỉnh &amp; các cạnh xung đột</div>
                 </div>
                 <div class="btn-row">
                   <button id="stepReplayBtn" type="button" class="pill-btn primary">▶ Từng bước</button>
@@ -105,20 +104,18 @@
               </div>
             </div>
 
-            <!-- Right 5 cols: Shipper Schedule (top) + Degree Table (bottom) -->
+            <!-- Right 5 cols: Adjacency Matrix (top) + Degree Table (bottom) -->
             <div class="right-stack">
               <div class="apple-card panel-col half-card">
                 <div class="card-header">
-                  <div class="card-title">Lịch trình Shipper</div>
-                  <button id="exportExcelBtn" type="button" class="pill-btn">Xuất Excel ⬇</button>
+                  <div class="card-title">Ma trận kề</div>
                 </div>
-                <div id="scheduleAccordion" class="scroll-body schedule-list"></div>
+                <div id="adjMatrixWrap" class="scroll-body adj-matrix-wrap"></div>
               </div>
 
               <div class="apple-card panel-col half-card">
                 <div class="card-header">
                   <div class="card-title">Thứ tự duyệt &amp; Bậc đỉnh</div>
-                  <span id="kpiAlgoSub" class="card-sub">Welsh-Powell</span>
                 </div>
                 <div class="scroll-body">
                   <table class="data-table">
@@ -168,54 +165,15 @@
             </div>
           </div>
 
-          <!-- Right (328px): 2-Way Synced Shipper Inspector + 3-in-1 Add Order Panel -->
+          <!-- Right (328px): 2-Way Synced Shipper Inspector -->
           <aside class="map-inspector">
             <div class="apple-card panel-col inspector-routes">
               <div class="card-header">
                 <div class="card-title-wrap">
                   <div class="card-title">Điều phối Shipper</div>
-                  <div id="mapSubtitle" class="card-sub">Click chọn tuyến · Di chuột sáng ghim</div>
-                </div>
-                <div class="btn-row">
-                  <button id="mapShowAllBtn" type="button" class="pill-btn">Tất cả</button>
-                  <a id="openGmapsDirLink" href="https://www.google.com/maps" target="_blank" rel="noopener" class="pill-btn link-btn">
-                    Google Maps ↗
-                  </a>
                 </div>
               </div>
               <div id="mapShipperList" class="scroll-body inspector-list"></div>
-            </div>
-
-            <div class="apple-card inspector-add">
-              <div class="inspector-add-head">
-                <span class="card-title" style="font-size:13px;">Thêm đơn mới (3-trong-1)</span>
-                <button id="clearMapPinBtn" type="button" class="link-clear hidden">Xóa ghim</button>
-              </div>
-
-              <div class="search-wrap">
-                <input id="mapPlaceSearch" type="text" class="full-input" autocomplete="off"
-                  placeholder="Tìm địa chỉ TP.HCM hoặc dán link Google Maps…" />
-                <div id="mapSearchResults" class="search-dropdown hidden"></div>
-              </div>
-
-              <input id="clickedCoordInput" type="text" class="full-input mono"
-                placeholder="Click bản đồ hoặc nhập tọa độ lat, lon" title="Tọa độ vĩ độ, kinh độ TP.HCM" />
-              <input id="addOrderAddr" type="text" class="full-input"
-                placeholder="Địa chỉ giao (tự gợi ý khi click bản đồ)" />
-
-              <div class="time-pair-row">
-                <label class="time-pill-box">
-                  <span class="muted">Từ</span>
-                  <input id="addOrderStart" type="text" class="mono" value="08:45" title="Giờ bắt đầu" />
-                </label>
-                <label class="time-pill-box">
-                  <span class="muted">Đến</span>
-                  <input id="addOrderEnd" type="text" class="mono" value="09:15" title="Giờ kết thúc" />
-                </label>
-              </div>
-
-              <button id="addOrderMapBtn" type="button" class="pill-btn primary full-w">+ Thêm đơn &amp; Tô màu lại</button>
-              <div id="addOrderMsg" class="inline-msg hidden"></div>
             </div>
           </aside>
         </section>
@@ -226,11 +184,11 @@
             <div class="card-header">
               <div class="card-title-wrap">
                 <div class="card-title">Quản lý &amp; Chỉnh sửa Danh sách Đơn hàng</div>
-                <div class="card-sub">Định dạng giờ HH:MM · Tự động kiểm tra trùng mã, ngược giờ &amp; tọa độ</div>
               </div>
               <div class="btn-row">
                 <button id="editorAddRowBtn" type="button" class="pill-btn">+ Thêm dòng mới</button>
                 <button id="editorSaveCsvBtn" type="button" class="pill-btn">Lưu CSV mẫu</button>
+                <button id="exportExcelBtn" type="button" class="pill-btn">Xuất Excel ⬇</button>
                 <button id="editorResetBtn" type="button" class="pill-btn">Khôi phục 12 đơn</button>
                 <button id="editorApplyBtn" type="button" class="pill-btn primary">Áp dụng &amp; Tô màu</button>
               </div>
@@ -259,8 +217,7 @@
         <section id="tab4" class="tab-panel tab4-grid hidden">
           <div class="apple-card panel-col">
             <div class="card-header">
-              <div class="card-title">Biểu đồ 1 · So sánh Thuật toán</div>
-              <span class="card-sub">Greedy TB vs Welsh-Powell vs DSATUR</span>
+              <div class="card-title">So sánh thuật toán</div>
             </div>
             <div id="algoChartContainer" class="canvas-wrap">
               <canvas id="algoChartCanvas" class="full-canvas"></canvas>
@@ -270,8 +227,7 @@
 
           <div class="apple-card panel-col">
             <div class="card-header">
-              <div class="card-title">Biểu đồ 2 · Giao thông TP.HCM</div>
-              <span class="card-sub">15 · 25 · 35 km/h</span>
+              <div class="card-title">Giao thông TP.HCM</div>
             </div>
             <div id="trafficChartContainer" class="canvas-wrap">
               <canvas id="trafficChartCanvas" class="full-canvas"></canvas>
@@ -281,7 +237,7 @@
 
           <div class="apple-card panel-col">
             <div class="card-header">
-              <div class="card-title">Bảng 4.1 · Đối chiếu Thuật toán</div>
+              <div class="card-title">Đối chiếu thuật toán</div>
               <div class="btn-row">
                 <button id="runScaleBenchBtn" type="button" class="pill-btn primary">Thực nghiệm 5 mốc</button>
                 <button id="exportBenchCsvBtn" type="button" class="pill-btn">CSV ⬇</button>
@@ -294,7 +250,6 @@
                     <th>Thuật toán</th>
                     <th class="num">Shipper</th>
                     <th class="num">ms</th>
-                    <th class="num">Ghi chú</th>
                   </tr>
                 </thead>
                 <tbody id="benchAlgoTableBody"></tbody>
@@ -304,7 +259,7 @@
 
           <div class="apple-card panel-col">
             <div class="card-header">
-              <div class="card-title">Bảng 4.2 · Kịch bản Tốc độ TP.HCM</div>
+              <div class="card-title">Kịch bản tốc độ</div>
             </div>
             <div class="scroll-body">
               <table class="data-table">
@@ -488,8 +443,7 @@
     <div class="apple-card modal-box add-row-modal-box" role="dialog" aria-modal="true" aria-labelledby="addRowModalTitle">
       <div class="card-header">
         <div class="card-title-wrap">
-          <div id="addRowModalTitle" class="card-title">Thêm dòng đơn hàng mới</div>
-          <div class="card-sub">Chọn địa điểm song song bằng Link Google Maps / Tìm địa chỉ TP.HCM hoặc click Bản đồ mini</div>
+          <div id="addRowModalTitle" class="card-title">Thêm đơn hàng mới</div>
         </div>
         <div class="btn-row">
           <span id="addRowIdBadge" class="sp-badge" style="background:var(--primary);">DH13</span>
@@ -500,7 +454,7 @@
       <div class="add-row-modal-body scroll-body">
         <div class="add-row-split">
           <div class="add-row-form-col">
-            <div class="add-row-section-title">Cách 1 · Dán Link Google Maps / Tìm địa chỉ TP.HCM</div>
+            <div class="add-row-section-title">Link Google Maps</div>
             <div class="search-wrap add-row-search-wrap">
               <div class="add-row-search-row">
                 <input id="addRowSearchInput" type="text" class="full-input" autocomplete="off"
@@ -545,7 +499,7 @@
 
           <div class="add-row-map-col">
             <div class="add-row-map-head">
-              <span class="add-row-section-title">Cách 2 · Bản đồ Leaflet Tối giản mini</span>
+              <span class="add-row-section-title">Bản đồ</span>
               <span id="addRowMapModeTag" class="sp-count-pill">Esri Gray Canvas</span>
             </div>
             <div class="add-row-map-wrap">
@@ -567,6 +521,6 @@
   <div id="globalToast" class="global-toast hidden" role="status"></div>
 
   <script src="/vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="/js/main.js?v=7"></script>
+  <script type="module" src="/js/main.js?v=12"></script>
 </body>
 </html>

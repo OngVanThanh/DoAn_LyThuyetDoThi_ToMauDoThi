@@ -11,10 +11,10 @@ import {
   solveSchedule,
   uploadOrdersFile,
 } from "./api.js?v=3";
-import { createChartsView } from "./chartsView.js?v=4";
+import { createChartsView } from "./chartsView.js?v=5";
 import { createEditorView } from "./editorView.js?v=3";
-import { createGraphView } from "./graphView.js?v=2";
-import { createMapView } from "./mapView.js?v=5";
+import { createGraphView } from "./graphView.js?v=3";
+import { createMapView } from "./mapView.js?v=8";
 
 const TAB_META = {
   tab1: { title: "Đồ thị & Lịch trình" },
@@ -131,12 +131,6 @@ function renderKPIs() {
   document.getElementById("kpiOrders").textContent = res.num_orders;
   document.getElementById("kpiEdges").textContent = res.num_edges;
   document.getElementById("kpiShippers").textContent = res.num_shippers;
-
-  document.getElementById("kpiAlgoSub").textContent = {
-    welsh_powell: "Welsh-Powell",
-    dsatur: "DSATUR",
-    greedy_raw: "Greedy gốc",
-  }[state.algorithm];
 
   document.getElementById("validBadge").innerHTML = res.is_valid
     ? `<span class="status-dot ok"></span>Hợp lệ 100%`
@@ -477,41 +471,6 @@ function bindGlobalEvents() {
     showToast("Đã xuất bảng thực nghiệm 5 mốc (.csv).");
   });
 
-  // Tab 2 quick-add order button (supports both map-click AND manual lat, lon entry)
-  document.getElementById("addOrderMapBtn").addEventListener("click", async () => {
-    const msg = document.getElementById("addOrderMsg");
-    const coordInput = document.getElementById("clickedCoordInput");
-    const pt = parseCoordInput(coordInput.value) || mapView.getClickedCoord();
-    if (!pt) {
-      msg.className = "inline-msg err";
-      msg.textContent = "Click bản đồ hoặc nhập tọa độ dạng lat, lon!";
-      return;
-    }
-    const newRow = {
-      id: nextUniqueOrderId(state.orders),
-      address: document.getElementById("addOrderAddr").value.trim() || `Điểm mới TP.HCM (${pt.lat}, ${pt.lon})`,
-      start: document.getElementById("addOrderStart").value.trim(),
-      end: document.getElementById("addOrderEnd").value.trim(),
-      lat: pt.lat,
-      lon: pt.lon,
-    };
-    const prevOrders = state.orders;
-    state.orders = [...state.orders, newRow];
-    try {
-      await runSolve(true, true);
-      document.getElementById("addOrderAddr").value = "";
-      document.getElementById("mapPlaceSearch").value = "";
-      mapView.clearClickedPin();
-      msg.className = "inline-msg ok";
-      msg.textContent = `Đã thêm ${newRow.id}!`;
-      setTimeout(() => msg.classList.add("hidden"), 2500);
-    } catch (err) {
-      state.orders = prevOrders;
-      msg.className = "inline-msg err";
-      msg.textContent = err.message;
-    }
-  });
-
   // ResizeObserver for crisp canvases
   const ro = new ResizeObserver(() => {
     if (state.activeTab === "tab1") graphView.relayout();
@@ -526,9 +485,7 @@ function bindGlobalEvents() {
 
 async function boot() {
   graphView = createGraphView(state);
-  mapView = createMapView(state, pt => {
-    document.getElementById("clickedCoordInput").value = `${pt.lat}, ${pt.lon}`;
-  });
+  mapView = createMapView(state);
   editorView = createEditorView(
     state,
     async updatedRows => {

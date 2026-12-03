@@ -430,6 +430,95 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); curs
   overflow-y: auto;
   overflow-x: hidden;
 }
+
+/* Tab 1: Interactive Adjacency Matrix (0/1) */
+.adj-matrix-wrap {
+  padding: 6px;
+}
+.adj-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11px;
+  text-align: center;
+  table-layout: fixed;
+}
+.adj-matrix-table th,
+.adj-matrix-table td {
+  min-width: 34px;
+  height: 24px;
+  padding: 2px 4px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.adj-matrix-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--sidebar-solid);
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.adj-matrix-table .adj-corner {
+  position: sticky;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  background: var(--sidebar-solid);
+  color: var(--primary);
+  font-weight: 700;
+  cursor: default;
+}
+.adj-matrix-table .adj-row-head {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--sidebar-solid);
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.adj-matrix-table .adj-col-head:hover,
+.adj-matrix-table .adj-row-head:hover {
+  color: var(--primary);
+}
+.adj-matrix-table .adj-sel-head {
+  background: var(--primary) !important;
+  color: var(--primary-fg) !important;
+}
+.adj-cell {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.adj-cell.adj-zero {
+  color: var(--muted);
+  opacity: 0.52;
+}
+.adj-cell.adj-diag {
+  background: var(--bg);
+  color: var(--muted);
+  opacity: 0.4;
+  cursor: default;
+}
+.adj-cell.adj-one {
+  background: rgba(0, 113, 227, 0.12);
+  color: var(--primary);
+  font-weight: 700;
+}
+html[data-theme="dark"] .adj-cell.adj-one {
+  background: rgba(41, 151, 255, 0.2);
+}
+.adj-cell.adj-sel {
+  outline: 1px solid rgba(0, 113, 227, 0.28);
+  outline-offset: -1px;
+  opacity: 1;
+}
+.adj-cell.adj-one.adj-sel {
+  background: rgba(0, 113, 227, 0.24);
+}
 details.shift-card {
   flex-shrink: 0;
   border: 1px solid var(--border);

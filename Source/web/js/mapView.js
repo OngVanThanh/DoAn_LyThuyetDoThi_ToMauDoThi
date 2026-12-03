@@ -143,8 +143,6 @@ export function createMapView(state, onSelectCoord) {
   const banner = document.getElementById("mapAuthBanner");
   const modePill = document.getElementById("mapModePill");
   const routeCheck = document.getElementById("mapCurvedRouteCheck");
-  const gmapsLink = document.getElementById("openGmapsDirLink");
-  const showAllBtn = document.getElementById("mapShowAllBtn");
   const shipperList = document.getElementById("mapShipperList");
 
   const searchInput = document.getElementById("mapPlaceSearch");
@@ -350,11 +348,13 @@ export function createMapView(state, onSelectCoord) {
   }
 
   async function handleMapPick(pt, shouldReverse = true, explicitAddr = null) {
+    if (!coordInput && !addrInput) return;
     clickedLatLon = { lat: +Number(pt.lat).toFixed(5), lon: +Number(pt.lon).toFixed(5) };
-    clearPinBtn.classList.remove("hidden");
-    onSelectCoord(clickedLatLon);
+    if (clearPinBtn) clearPinBtn.classList.remove("hidden");
+    if (typeof onSelectCoord === "function") onSelectCoord(clickedLatLon);
     syncClickMarker(Boolean(explicitAddr));
 
+    if (!addrInput) return;
     if (explicitAddr) {
       addrInput.value = explicitAddr;
       addrWasAutoFilled = true;
@@ -381,8 +381,8 @@ export function createMapView(state, onSelectCoord) {
 
   function clearClickedPin() {
     clickedLatLon = null;
-    coordInput.value = "";
-    clearPinBtn.classList.add("hidden");
+    if (coordInput) coordInput.value = "";
+    if (clearPinBtn) clearPinBtn.classList.add("hidden");
     syncClickMarker(false);
   }
 
@@ -510,36 +510,17 @@ export function createMapView(state, onSelectCoord) {
   }
 
   // ==================== RIGHT INSPECTOR PANEL (2-WAY SYNC) ====================
-  function updateGmapsHeaderLink() {
-    if (!gmapsLink || !allRoutesData.length) return;
-    const target = selectedShipper === "ALL"
-      ? allRoutesData[0]
-      : allRoutesData.find(g => g.shipper_id === selectedShipper) || allRoutesData[0];
-    gmapsLink.href = target.google_maps_url || "https://www.google.com/maps";
-    gmapsLink.textContent = `Google Maps (S${target.shipper_id}) ↗`;
-  }
-
   function renderInspectorList() {
     if (!shipperList) return;
     if (!allRoutesData.length) {
       shipperList.innerHTML = `<div class="muted" style="padding:12px;">Chưa có dữ liệu lộ trình.</div>`;
       return;
     }
-    showAllBtn.classList.toggle("primary", selectedShipper === "ALL");
 
     shipperList.innerHTML = allRoutesData.map(group => {
       const active = selectedShipper === group.shipper_id;
-      const departStr = group.depot_depart_time || group.depart_time || "";
       const stopsHtml = active
         ? `<div class="sp-map-stops">
-            <div class="sp-map-stop" style="border-left:2.5px solid #F59E0B;">
-              <div class="sp-stop-top">
-                <span style="font-weight:650;">🏫 #0 ${escapeHtml(depotInfo.name)}</span>
-                <span class="mono muted">${departStr ? `Rời ${escapeHtml(departStr)}` : ""}</span>
-              </div>
-              <div class="sp-stop-addr">${escapeHtml(depotInfo.address)}</div>
-              <div class="sp-stop-leg muted">Điểm xuất phát cố định</div>
-            </div>
             ${group.stops.map(st => `
               <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
                 <div class="sp-stop-top">
@@ -551,7 +532,7 @@ export function createMapView(state, onSelectCoord) {
               </div>
             `).join("")}
             <a href="${escapeHtml(group.google_maps_url)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
-              Mở chỉ đường từ ĐH Sư phạm TP.HCM (S${group.shipper_id}) ↗
+              Mở chỉ đường Shipper ${group.shipper_id} trên Google Maps ↗
             </a>
           </div>`
         : "";
@@ -565,10 +546,6 @@ export function createMapView(state, onSelectCoord) {
               <span class="sp-count-pill">${group.stops.length} đơn</span>
             </div>
             <span class="mono muted">${group.total_km} km</span>
-          </div>
-          <div class="sp-map-depot" style="font-size:11.5px;margin:4px 0 2px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span>🏫 Xuất phát: <b>ĐH Sư phạm TP.HCM</b></span>
-            ${departStr ? `<span class="mono muted" style="font-size:11px;">Rời ${escapeHtml(departStr)}</span>` : ""}
           </div>
           <div class="sp-map-meta muted">
             <span class="mono">${escapeHtml(group.window || "")}</span>
@@ -613,7 +590,6 @@ export function createMapView(state, onSelectCoord) {
 
   function selectShipper(sid, shouldFit = true) {
     selectedShipper = sid;
-    updateGmapsHeaderLink();
     renderInspectorList();
     if (useOfflineCanvas) {
       if (shouldFit) fitOfflineCanvasToSelection();
@@ -899,47 +875,53 @@ export function createMapView(state, onSelectCoord) {
     }
   }
 
-  searchInput.addEventListener("input", () => {
-    const val = searchInput.value.trim();
-    if (searchTimer) clearTimeout(searchTimer);
-    if (!val) {
-      hideDropdown();
-      return;
-    }
-    if (looksLikeGmapsOrCoords(val)) {
-      runPlaceSearch(val, true);
-      return;
-    }
-    searchTimer = setTimeout(() => runPlaceSearch(val, false), 220);
-  });
-
-  searchInput.addEventListener("paste", () => {
-    setTimeout(() => {
+  if (searchInput && searchDropdown) {
+    searchInput.addEventListener("input", () => {
       const val = searchInput.value.trim();
+      if (searchTimer) clearTimeout(searchTimer);
+      if (!val) {
+        hideDropdown();
+        return;
+      }
       if (looksLikeGmapsOrCoords(val)) {
         runPlaceSearch(val, true);
+        return;
       }
-    }, 30);
-  });
+      searchTimer = setTimeout(() => runPlaceSearch(val, false), 220);
+    });
 
-  searchInput.addEventListener("keydown", e => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      runPlaceSearch(searchInput.value, true);
-    } else if (e.key === "Escape") {
-      hideDropdown();
-    }
-  });
+    searchInput.addEventListener("paste", () => {
+      setTimeout(() => {
+        const val = searchInput.value.trim();
+        if (looksLikeGmapsOrCoords(val)) {
+          runPlaceSearch(val, true);
+        }
+      }, 30);
+    });
 
-  document.addEventListener("click", e => {
-    if (!e.target.closest(".search-wrap")) hideDropdown();
-  });
+    searchInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runPlaceSearch(searchInput.value, true);
+      } else if (e.key === "Escape") {
+        hideDropdown();
+      }
+    });
 
-  addrInput.addEventListener("input", () => {
-    addrWasAutoFilled = false;
-  });
+    document.addEventListener("click", e => {
+      if (!e.target.closest(".search-wrap")) hideDropdown();
+    });
+  }
 
-  clearPinBtn.addEventListener("click", clearClickedPin);
+  if (addrInput) {
+    addrInput.addEventListener("input", () => {
+      addrWasAutoFilled = false;
+    });
+  }
+
+  if (clearPinBtn) {
+    clearPinBtn.addEventListener("click", clearClickedPin);
+  }
 
   // ==================== REFRESH & THEME SYNC ====================
   async function refresh(shouldFitBounds = true) {
@@ -973,7 +955,6 @@ export function createMapView(state, onSelectCoord) {
     }
 
     updateModePill();
-    updateGmapsHeaderLink();
     renderInspectorList();
     if (useOfflineCanvas) {
       if (shouldFitBounds) fitOfflineCanvasToSelection();
@@ -1016,7 +997,6 @@ export function createMapView(state, onSelectCoord) {
     }
   });
   document.getElementById("mapFitBtn").addEventListener("click", () => selectShipper("ALL", true));
-  showAllBtn.addEventListener("click", () => selectShipper("ALL", true));
   routeCheck.addEventListener("change", () => refresh(false));
 
   // Offline Canvas pan/zoom/hover/click
