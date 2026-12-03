@@ -17,10 +17,10 @@ import { createGraphView } from "./graphView.js?v=2";
 import { createMapView } from "./mapView.js?v=4";
 
 const TAB_META = {
-  tab1: { eyebrow: "01 · Đồ thị & Lịch trình", title: "Phân bổ Shipper TP.HCM" },
-  tab2: { eyebrow: "02 · Live Map TP.HCM", title: "Lộ trình Giao hàng TP.HCM" },
-  tab3: { eyebrow: "03 · Quản lý Dữ liệu", title: "Dữ liệu Đơn hàng TP.HCM" },
-  tab4: { eyebrow: "04 · Thực nghiệm & So sánh", title: "Thực nghiệm Thuật toán" },
+  tab1: { title: "Đồ thị & Lịch trình" },
+  tab2: { title: "Live Map TP.HCM" },
+  tab3: { title: "Quản lý Dữ liệu" },
+  tab4: { title: "Thực nghiệm & So sánh" },
 };
 
 const state = {
@@ -72,22 +72,11 @@ function setDrawerOpen(open) {
 function renderKPIs() {
   const res = state.result;
   if (!res) return;
-  const n = res.num_orders;
-  const density = n > 1 ? ((res.num_edges / ((n * (n - 1)) / 2)) * 100).toFixed(0) : "0";
 
-  document.getElementById("kpiOrders").textContent = n;
-  document.getElementById("kpiOrdersSub").textContent = state.dataLabel;
+  document.getElementById("kpiOrders").textContent = res.num_orders;
   document.getElementById("kpiEdges").textContent = res.num_edges;
-  document.getElementById("kpiEdgesSub").textContent = `Mật độ ${density}% · ${state.speedKmh} km/h`;
   document.getElementById("kpiShippers").textContent = res.num_shippers;
 
-  const lb = res.clique_lower_bound;
-  const saved = Math.max(0, Math.round(res.benchmarks?.algo_comparison?.wp_saved_vs_random_pct || 0));
-  document.getElementById("kpiShippersSub").textContent = lb !== null && lb !== undefined
-    ? `Clique ω(G) = ${lb}`
-    : `Tiết kiệm ~${saved}% vs Greedy`;
-
-  
   document.getElementById("kpiAlgoSub").textContent = {
     welsh_powell: "Welsh-Powell",
     dsatur: "DSATUR",
@@ -135,7 +124,6 @@ function scheduleDebouncedSolve(delayMs = 120) {
 
 async function switchTab(target) {
   state.activeTab = target;
-  document.getElementById("eyebrowTabLabel").textContent = TAB_META[target].eyebrow;
   document.getElementById("heroTitle").textContent = TAB_META[target].title;
 
   document.querySelectorAll(".tab-btn").forEach(btn => {
