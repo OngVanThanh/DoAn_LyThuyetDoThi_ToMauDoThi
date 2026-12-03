@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from config import GOOGLE_MATRIX_MAX_ORDERS, ROAD_DETOUR_FACTOR
+from config import DEPOT_HCMUE, GOOGLE_MATRIX_MAX_ORDERS, ROAD_DETOUR_FACTOR
 from core.models import Order
 
 _OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving/{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}"
@@ -100,11 +100,7 @@ def get_distance_matrix_km(
     api_key: str = "",
     timeout_sec: float = 8.0,
 ) -> tuple[list[list[float]], str]:
-    """Lấy ma trận khoảng cách NxN (km) bằng 1 request Google Routes Matrix hoặc fallback Haversine x1.3.
-
-    Trả về:
-        (dist_matrix_km, source_label)
-    """
+    """Lấy ma trận khoảng cách NxN (km) bằng 1 request Google Routes Matrix hoặc fallback Haversine x1.3."""
     n = len(coords)
     if n == 0:
         return [], "Haversine × 1.3"
@@ -190,13 +186,7 @@ def get_route_geometry(
     timeout_sec: float = 4.5,
     use_osrm: bool = False,
 ) -> tuple[float, list[list[float]], str]:
-    """Lấy quãng đường (km) và đường polyline [[lat, lon], ...] cho 1 chặng giao trên bản đồ.
-
-    Ưu tiên:
-      1) Google Routes API nếu truyền `use_google=True` và có `api_key`
-      2) OSRM Public API miễn phí (0 API Key) nếu `use_osrm=True`
-      3) Dự phòng Haversine x1.3 khi mất mạng / tắt định tuyến phố
-    """
+    """Lấy quãng đường (km) và đường polyline [[lat, lon], ...] cho 1 chặng giao trên bản đồ."""
     clean_key = (api_key or "").strip()
     can_call_google = bool(use_google and clean_key)
     mode = "google" if can_call_google else ("osrm" if use_osrm else "haversine")
@@ -287,22 +277,26 @@ def get_route_geometry(
         return fallback_dist, fallback_pts, "Haversine"
 
 
-def build_google_maps_dir_url(orders_in_shift: Iterable[Order]) -> str:
-    """Tạo liên kết Google Maps Directions chính thống cho lộ trình của 1 Shipper."""
+def build_google_maps_dir_url(
+    orders_in_shift: Iterable[Order],
+    depot: dict | None = None,
+) -> str:
+    """Tạo liên kết Google Maps Directions từ ĐH Sư phạm TP.HCM qua toàn bộ lộ trình của 1 Shipper."""
     items = list(orders_in_shift)
     if not items:
         return "https://www.google.com/maps"
-    if len(items) == 1:
-        o = items[0]
-        return f"https://www.google.com/maps/search/?api=1&query={o.lat:.6f},{o.lon:.6f}"
+
+    depot_info = depot or DEPOT_HCMUE
+    origin_str = f"{float(depot_info['lat']):.6f},{float(depot_info['lon']):.6f}"
+    dest_str = f"{items[-1].lat:.6f},{items[-1].lon:.6f}"
 
     params: dict[str, str] = {
         "api": "1",
-        "origin": f"{items[0].lat:.6f},{items[0].lon:.6f}",
-        "destination": f"{items[-1].lat:.6f},{items[-1].lon:.6f}",
+        "origin": origin_str,
+        "destination": dest_str,
         "travelmode": "driving",
     }
-    if len(items) > 2:
-        middle = items[1:-1][:9]  # Google Maps URL hỗ trợ tối đa 9 điểm dừng trung gian
+    if len(items) >= 2:
+        middle = items[:-1][:9]  # Google Maps URL hỗ trợ tối đa 9 điểm dừng trung gian
         params["waypoints"] = "|".join(f"{o.lat:.6f},{o.lon:.6f}" for o in middle)
     return f"https://www.google.com/maps/dir/?{urlencode(params)}"

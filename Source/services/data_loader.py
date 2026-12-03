@@ -8,8 +8,9 @@ from typing import BinaryIO
 
 import pandas as pd
 
-from config import DEFAULT_SERVICE_MIN
+from config import DEFAULT_SERVICE_MIN, DEPOT_HCMUE, ROAD_DETOUR_FACTOR
 from core.models import Order, min_to_time_str, time_str_to_min
+from services.routing_service import haversine_km
 
 REQUIRED_COLUMNS = ["id", "address", "start_time", "end_time", "lat", "lon"]
 
@@ -98,26 +99,58 @@ def export_schedule_to_excel(
     avg_speed_kmh: float = 25.0,
     service_time_min: float = DEFAULT_SERVICE_MIN,
 ) -> bytes:
-    """Xuất lịch trình phân công Shipper thành file Excel (.xlsx) 2 sheet trong bộ nhớ RAM."""
+    """Xuất lịch trình phân công Shipper (xuất phát từ ĐH Sư phạm TP.HCM) thành file Excel (.xlsx) 2 sheet."""
     groups: dict[int, list[tuple[int, Order]]] = {}
     for idx, order in enumerate(orders):
         shipper = colors.get(idx, 1)
         groups.setdefault(shipper, []).append((idx, order))
+
+    depot_lat = float(DEPOT_HCMUE["lat"])
+    depot_lon = float(DEPOT_HCMUE["lon"])
+    depot_label = f"{DEPOT_HCMUE['name']} - {DEPOT_HCMUE['address']}"
 
     detail_rows: list[dict] = []
     summary_rows: list[dict] = []
 
     for shipper_id in sorted(groups.keys()):
         shift = sorted(groups[shipper_id], key=lambda pair: (pair[1].start_min, pair[1].id))
-        total_km = 0.0
+        first_order = shift[0][1]
+
+        depot_km = haversine_km(depot_lat, depot_lon, first_order.lat, first_order.lon) * ROAD_DETOUR_FACTOR
+        depot_travel_min = (depot_km / avg_speed_kmh) * 60.0 if avg_speed_kmh > 0 else 0.0
+        depart_min = max(0.0, first_order.start_min - depot_travel_min)
+        depart_str = min_to_time_str(depart_min)
+
+        # Chặng 0: Điểm xuất phát cố định ĐH Sư phạm TP.HCM
+        detail_rows.append(
+            {
+                "Shipper": f"Shipper {shipper_id}",
+                "Chặng": 0,
+                "Mã đơn": f"{DEPOT_HCMUE['id']} (Xuất phát)",
+                "Địa chỉ giao hàng": depot_label,
+                "Bắt đầu": depart_str,
+                "Kết thúc": depart_str,
+                "Quãng đường tới điểm (km)": 0.0,
+                "Thời gian chạy ước tính (phút)": 0.0,
+                "Bàn giao tại chỗ (phút)": 0.0,
+                "Vĩ độ (Lat)": round(depot_lat, 5),
+                "Kinh độ (Lon)": round(depot_lon, 5),
+            }
+        )
+
+        total_km = depot_km
         for step, (idx, order) in enumerate(shift, start=1):
-            leg_km = 0.0
-            travel_min = 0.0
-            if step > 1 and dist_matrix_km is not None:
-                prev_idx = shift[step - 2][0]
-                leg_km = dist_matrix_km[prev_idx][idx]
-                travel_min = (leg_km / avg_speed_kmh) * 60.0 if avg_speed_kmh > 0 else 0.0
-                total_km += leg_km
+            if step == 1:
+                leg_km = depot_km
+                travel_min = depot_travel_min
+            else:
+                leg_km = 0.0
+                travel_min = 0.0
+                if dist_matrix_km is not None:
+                    prev_idx = shift[step - 2][0]
+                    leg_km = dist_matrix_km[prev_idx][idx]
+                    travel_min = (leg_km / avg_speed_kmh) * 60.0 if avg_speed_kmh > 0 else 0.0
+                    total_km += leg_km
 
             detail_rows.append(
                 {
@@ -138,7 +171,9 @@ def export_schedule_to_excel(
         summary_rows.append(
             {
                 "Shipper": f"Shipper {shipper_id}",
+                "Điểm xuất phát": depot_label,
                 "Số đơn phụ trách": len(shift),
+                "Giờ rời trường dự kiến": depart_str,
                 "Giờ bắt đầu ca": min_to_time_str(shift[0][1].start_min),
                 "Giờ kết thúc ca": min_to_time_str(shift[-1][1].end_min),
                 "Tổng quãng đường di chuyển (km)": round(total_km, 2),
@@ -154,7 +189,7 @@ def export_schedule_to_excel(
             for column_cells in sheet.columns:
                 max_len = max(len(str(cell.value or "")) for cell in column_cells)
                 col_letter = column_cells[0].column_letter
-                sheet.column_dimensions[col_letter].width = min(max_len + 4, 42)
+                sheet.column_dimensions[col_letter].width = min(max_len + 4, 46)
 
     buffer.seek(0)
     return buffer.getvalue()
