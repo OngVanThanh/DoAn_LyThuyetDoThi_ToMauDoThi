@@ -95,6 +95,11 @@
                 <div class="btn-row">
                   <button id="stepReplayBtn" type="button" class="pill-btn primary">▶ Từng bước</button>
                   <button id="resetLayoutBtn" type="button" class="pill-btn">Đặt lại</button>
+                  <span id="kempeStepGroup" class="hidden" style="display: inline-flex; align-items: center; gap: 6px;">
+  <button id="kempePrevBtn" type="button" class="pill-btn">◀ Bước Kempe</button>
+  <span id="kempeStepLabel" class="step-pill">Kempe: 0/0</span>
+  <button id="kempeNextBtn" type="button" class="pill-btn">Bước Kempe ▶</button>
+</span>
                 </div>
               </div>
               <div id="graphContainer" class="canvas-wrap">
@@ -396,6 +401,31 @@
               <option value="dsatur">DSATUR (Bậc bão hòa lớn nhất)</option>
               <option value="greedy_raw">Greedy thuần (Thứ tự gốc)</option>
             </select>
+          </div>
+          <div class="sep kempe-controls">
+            <label class="checkbox-row kempe-toggle-row" for="enableKempeCheck">
+              <input id="enableKempeCheck" type="checkbox" />
+              <span>San đều bằng Kempe Chain Swap</span>
+            </label>
+
+            <div id="kempeOptionsWrap" class="kempe-options-wrap">
+              <div class="field-group">
+                <label for="kempeTraversalSelect" class="hint-text">Thuật toán duyệt chuỗi</label>
+                <select id="kempeTraversalSelect" class="full-select">
+                  <option value="bfs" selected>BFS (Theo chiều rộng)</option>
+                  <option value="dfs">DFS (Theo chiều sâu)</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="kempeModeSelect" class="hint-text">Ưu tiên san đều</label>
+                <select id="kempeModeSelect" class="full-select">
+                  <option value="balanced" selected>Cân bằng Đơn &amp; Quãng đường</option>
+                  <option value="orders">Ưu tiên đều Số đơn</option>
+                  <option value="distance">Ưu tiên đều Quãng đường</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
       </section>
