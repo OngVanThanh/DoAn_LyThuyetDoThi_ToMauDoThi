@@ -180,7 +180,8 @@ def export_schedule_to_excel(
                 "Tổng quãng đường di chuyển (km)": round(total_km, 2),
             }
         )
-if summary_rows:
+
+    if summary_rows:
         order_counts = [row["Số đơn phụ trách"] for row in summary_rows]
         km_totals = [row["Tổng quãng đường di chuyển (km)"] for row in summary_rows]
         num_ships = len(summary_rows)
