@@ -30,6 +30,9 @@ const state = {
   orders: [],
   speedKmh: 25,
   serviceMin: 5,
+  enableKempe: false,
+  kempeTraversal: "bfs",
+  kempeMode: "balanced",
   algorithm: "welsh_powell",
   result: null,
   lastScaleBenchmark: null,
@@ -147,12 +150,33 @@ async function runSolve(resetGraphLayout = false, silentError = false) {
       service_min: state.serviceMin,
       algorithm: state.algorithm,
       use_google: false,
+      enable_kempe: state.enableKempe,
+      kempe_traversal: state.kempeTraversal,
+      kempe_mode: state.kempeMode,
     });
     if (mySeq !== solveSeq) return; // Chống ghi đè khi kéo slider nhanh
     state.result = res;
     state.orders = res.orders;
     renderKPIs();
     graphView.update(resetGraphLayout);
+    const ks = res.kempe_summary;
+    if (state.enableKempe && ks) {
+      const swaps = ks.swap_count ?? ks.swaps ?? ks.swap_history?.length ?? 0;
+      const modeLabel = (ks.traversal || state.kempeTraversal || "bfs").toUpperCase();
+      const orderBefore = ks.order_diff_before ?? ks.orders_diff_before;
+      const orderAfter = ks.order_diff_after ?? ks.orders_diff_after;
+      const kmBefore = ks.km_diff_before ?? ks.distance_diff_before;
+      const kmAfter = ks.km_diff_after ?? ks.distance_diff_after;
+
+      const hasAllDiffs = [orderBefore, orderAfter, kmBefore, kmAfter].every(
+        (v) => v !== undefined && v !== null && v !== ""
+      );
+
+      const diffText = hasAllDiffs
+        ? ` · Lệch đơn ${orderBefore}→${orderAfter}, lệch km ${Number(kmBefore).toFixed(1)}→${Number(kmAfter).toFixed(1)} km`
+        : "";
+      showToast(`Kempe (${modeLabel}): ${swaps} lần hoán đổi${diffText}`, "ok");
+    }
     editorView.render();
     if (state.activeTab === "tab2") await mapView.refresh(resetGraphLayout);
     if (state.activeTab === "tab4") chartsView.render();
@@ -401,6 +425,24 @@ function bindGlobalEvents() {
   document.getElementById("algoSelect").addEventListener("change", e => {
     state.algorithm = e.target.value;
     runSolve(false).catch(() => {});
+  });
+  document.getElementById("enableKempeCheck")?.addEventListener("change", (e) => {
+    state.enableKempe = Boolean(e.target.checked);
+    runSolve(false).catch(() => {});
+  });
+
+  document.getElementById("kempeTraversalSelect")?.addEventListener("change", (e) => {
+    state.kempeTraversal = e.target.value;
+    if (state.enableKempe) {
+      runSolve(false).catch(() => {});
+    }
+  });
+
+  document.getElementById("kempeModeSelect")?.addEventListener("change", (e) => {
+    state.kempeMode = e.target.value;
+    if (state.enableKempe) {
+      runSolve(false).catch(() => {});
+    }
   });
   document.getElementById("runColoringBtn").addEventListener("click", async () => {
     try {

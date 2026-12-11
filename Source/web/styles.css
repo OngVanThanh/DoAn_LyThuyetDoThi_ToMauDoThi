@@ -1367,3 +1367,37 @@ details.shift-card summary::-webkit-details-marker { display: none; }
   .add-row-split { grid-template-columns: 1fr; }
   .add-row-map-wrap, .editor-picker-map { min-height: 240px; }
 }
+/* ================= KEMPE CHAIN CONTROLS ================= */
+.kempe-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kempe-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kempe-toggle-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent, #007aff);
+  cursor: pointer;
+}
+
+.kempe-options-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.kempe-options-wrap .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

@@ -25,6 +25,38 @@ export function createGraphView(state) {
   let draggingNode = -1;
   let replayStep = null;
   let replayTimer = null;
+  let kempeSteps = [];
+  let activeKempeIndex = -1;
+  const kempeStepGroup = document.getElementById("kempeStepGroup");
+const kempePrevBtn = document.getElementById("kempePrevBtn");
+const kempeNextBtn = document.getElementById("kempeNextBtn");
+const kempeStepLabel = document.getElementById("kempeStepLabel");
+
+function syncKempeControls() {
+  const show = Boolean(state.enableKempe && kempeSteps.length > 0);
+  if (kempeStepGroup) {
+    kempeStepGroup.classList.toggle("hidden", !show);
+  }
+  if (!show) return;
+
+  const total = kempeSteps.length;
+  const currentNum = activeKempeIndex >= 0 ? activeKempeIndex + 1 : 0;
+  const stepObj = activeKempeIndex >= 0 ? kempeSteps[activeKempeIndex] : null;
+  const swapInfo =
+    stepObj && stepObj.from_color != null && stepObj.to_color != null
+      ? ` (${stepObj.from_color} ↔ ${stepObj.to_color})`
+      : "";
+
+  if (kempeStepLabel) {
+    kempeStepLabel.textContent = `Kempe: ${currentNum}/${total}${swapInfo}`;
+  }
+  if (kempePrevBtn) {
+    kempePrevBtn.disabled = activeKempeIndex <= 0;
+  }
+  if (kempeNextBtn) {
+    kempeNextBtn.disabled = activeKempeIndex >= total - 1;
+  }
+}
 
   function buildAdjSets(result) {
     const n = result.num_orders;
@@ -114,20 +146,55 @@ export function createGraphView(state) {
     }
 
     const focus = hoveredNode !== -1 ? hoveredNode : selectedNode;
+    const activeKempeStep =
+  state.enableKempe && activeKempeIndex >= 0 ? kempeSteps[activeKempeIndex] : null;
+const kempeNodeSet = new Set();
+const kempeEdgeSet = new Set();
+
+if (activeKempeStep) {
+  const rawNodes =
+    activeKempeStep.nodes ??
+    activeKempeStep.chain ??
+    activeKempeStep.vertices ??
+    [];
+  for (const u of rawNodes) {
+    if (typeof u === "number") kempeNodeSet.add(u);
+  }
+
+  const rawEdges = activeKempeStep.edges ?? [];
+  for (const edge of rawEdges) {
+    if (Array.isArray(edge) && edge.length >= 2) {
+      const a = Math.min(edge[0], edge[1]);
+      const b = Math.max(edge[0], edge[1]);
+      kempeEdgeSet.add(`${a}-${b}`);
+    }
+  }
+
+  if (kempeEdgeSet.size === 0 && rawNodes.length > 1) {
+    for (let i = 0; i < rawNodes.length - 1; i++) {
+      const a = Math.min(rawNodes[i], rawNodes[i + 1]);
+      const b = Math.max(rawNodes[i], rawNodes[i + 1]);
+      kempeEdgeSet.add(`${a}-${b}`);
+    }
+  }
+}
 
     for (const a of nodes) {
       for (const v of adjSets[a.idx] || []) {
         if (v <= a.idx) continue;
         const b = nodeMap.get(v);
         if (!b) continue;
-        const hi = focus !== -1 && (a.idx === focus || b.idx === focus);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.strokeStyle = hi ? theme.primary : theme.border;
-        ctx.lineWidth = hi ? 2.2 : 1.15;
-        ctx.globalAlpha = focus !== -1 && !hi ? 0.22 : 0.78;
-        ctx.stroke();
+        const edgeKey = `${Math.min(a.idx, b.idx)}-${Math.max(a.idx, b.idx)}`;
+const isKempeEdge = kempeEdgeSet.has(edgeKey);
+const hi = focus !== -1 && (a.idx === focus || b.idx === focus);
+
+ctx.beginPath();
+ctx.moveTo(a.x, a.y);
+ctx.lineTo(b.x, b.y);
+ctx.strokeStyle = isKempeEdge ? "#f59e0b" : hi ? theme.primary : theme.border;
+ctx.lineWidth = isKempeEdge ? 3.2 : hi ? 2.2 : 1.15;
+ctx.globalAlpha = focus !== -1 && !hi && !isKempeEdge ? 0.22 : isKempeEdge ? 1 : 0.78;
+ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
@@ -146,6 +213,14 @@ export function createGraphView(state) {
         ctx.lineWidth = 2.5;
         ctx.stroke();
       }
+      const isKempeNode = kempeNodeSet.has(nd.idx);
+if (isKempeNode) {
+  ctx.beginPath();
+  ctx.arc(nd.x, nd.y, r + 7, 0, Math.PI * 2);
+  ctx.strokeStyle = "#f59e0b";
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+}
 
       ctx.beginPath();
       ctx.arc(nd.x, nd.y, r, 0, Math.PI * 2);
@@ -265,6 +340,16 @@ export function createGraphView(state) {
     subset = nextSubset;
     if (selectedNode >= n) selectedNode = -1;
     if (!unchanged) initLayout();
+    const ks = res.kempe_summary;
+kempeSteps = Array.isArray(ks?.steps)
+  ? ks.steps
+  : Array.isArray(ks?.swap_history)
+  ? ks.swap_history
+  : Array.isArray(ks?.chains)
+  ? ks.chains
+  : [];
+activeKempeIndex = kempeSteps.length > 0 ? 0 : -1;
+syncKempeControls();
 
     renderTablesAndSchedule();
     draw();
@@ -362,6 +447,18 @@ export function createGraphView(state) {
     tooltip.classList.add("hidden");
     draw();
   });
+kempePrevBtn?.addEventListener("click", () => {
+  if (!kempeSteps.length || activeKempeIndex <= 0) return;
+  activeKempeIndex -= 1;
+  syncKempeControls();
+  draw();
+});
 
+kempeNextBtn?.addEventListener("click", () => {
+  if (!kempeSteps.length || activeKempeIndex >= kempeSteps.length - 1) return;
+  activeKempeIndex += 1;
+  syncKempeControls();
+  draw();
+});
   return { update, draw, relayout: () => { initLayout(); draw(); }, stopReplay };
 }

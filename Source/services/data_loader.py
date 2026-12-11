@@ -113,6 +113,7 @@ def export_schedule_to_excel(
     summary_rows: list[dict] = []
 
     for shipper_id in sorted(groups.keys()):
+       
         shift = sorted(groups[shipper_id], key=lambda pair: (pair[1].start_min, pair[1].id))
         first_order = shift[0][1]
 
@@ -179,7 +180,45 @@ def export_schedule_to_excel(
                 "Tổng quãng đường di chuyển (km)": round(total_km, 2),
             }
         )
+if summary_rows:
+        order_counts = [row["Số đơn phụ trách"] for row in summary_rows]
+        km_totals = [row["Tổng quãng đường di chuyển (km)"] for row in summary_rows]
+        num_ships = len(summary_rows)
+        total_ord = sum(order_counts)
+        avg_ord = total_ord / num_ships
+        max_ord = max(order_counts)
+        min_ord = min(order_counts)
+        diff_ord = max_ord - min_ord
+        std_ord = (sum((x - avg_ord) ** 2 for x in order_counts) / num_ships) ** 0.5
 
+        total_km_all = round(sum(km_totals), 2)
+        avg_km = round(total_km_all / num_ships, 2)
+        diff_km = round(max(km_totals) - min(km_totals), 2)
+        std_km = round((sum((x - avg_km) ** 2 for x in km_totals) / num_ships) ** 0.5, 2)
+
+        summary_rows.append({})
+        summary_rows.extend(
+            [
+                {
+                    "Shipper": "THỐNG KÊ CÂN BẰNG",
+                    "Điểm xuất phát": f"Số Shipper: {num_ships}",
+                    "Số đơn phụ trách": total_ord,
+                    "Giờ rời trường dự kiến": f"TB: {avg_ord:.2f} đơn/người",
+                    "Giờ bắt đầu ca": f"Min–Max: {min_ord}–{max_ord}",
+                    "Giờ kết thúc ca": f"Chênh lệch đơn: {diff_ord}",
+                    "Tổng quãng đường di chuyển (km)": total_km_all,
+                },
+                {
+                    "Shipper": "ĐỘ PHÂN TÁN (CÂN BẰNG)",
+                    "Điểm xuất phát": "Đo lường độ lệch",
+                    "Số đơn phụ trách": f"Std đơn: {std_ord:.2f}",
+                    "Giờ rời trường dự kiến": f"TB km: {avg_km:.2f}",
+                    "Giờ bắt đầu ca": f"Chênh lệch km: {diff_km:.2f}",
+                    "Giờ kết thúc ca": f"Std km: {std_km:.2f}",
+                    "Tổng quãng đường di chuyển (km)": avg_km,
+                },
+            ]
+        )
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         pd.DataFrame(detail_rows).to_excel(writer, sheet_name="Lich_Trinh_Chi_Tiet", index=False)
