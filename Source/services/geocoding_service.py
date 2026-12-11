@@ -19,9 +19,16 @@ _HCM_VIEWBOX = "106.35,11.16,107.05,10.35"
 _ALLOWLIST_SHORT_HOSTS = {"maps.app.goo.gl", "goo.gl"}
 _GMAPS_HOST_HINTS = ("google.com/maps", "maps.google.", "maps.app.goo.gl", "goo.gl/maps")
 
+_CACHE_MAX_SIZE = 512
 _SEARCH_CACHE: dict[str, list[dict]] = {}
 _REVERSE_CACHE: dict[tuple[float, float], dict] = {}
 _SHORTLINK_CACHE: dict[str, str] = {}
+
+
+def _cache_put(cache: dict, key: object, value: object) -> None:
+    if len(cache) >= _CACHE_MAX_SIZE and key not in cache:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
 
 # Danh mục ~32 địa danh phổ biến TP.HCM phục vụ tìm kiếm tức thì & dự phòng 100% khi mất Wi-Fi
 HCM_LANDMARKS: list[dict] = [
@@ -41,7 +48,7 @@ HCM_LANDMARKS: list[dict] = [
     {"name": "ĐH Bách Khoa TP.HCM", "address": "Đại học Bách Khoa, 268 Lý Thường Kiệt, Quận 10", "lat": 10.7721, "lon": 106.6579},
     {"name": "Vạn Hạnh Mall", "address": "Vạn Hạnh Mall, 11 Sư Vạn Hạnh, Quận 10", "lat": 10.7705, "lon": 106.6698},
     {"name": "ĐH Khoa học Tự nhiên", "address": "ĐH Khoa học Tự nhiên, 227 Nguyễn Văn Cừ, Quận 5", "lat": 10.7629, "lon": 106.6822},
-    {"name": "ĐH Sư phạm TP.HCM", "address": "ĐH Sư phạm TP.HCM, 280 An Dương Vương, Quận 5", "lat": 10.76115, "lon": 106.68217},
+    {"name": "ĐH Sư phạm TP.HCM", "address": "ĐH Sư phạm TP.HCM, 280 An Dương Vương, Quận 5", "lat": 10.7613, "lon": 106.6822},
     {"name": "Bệnh viện Chợ Rẫy", "address": "Bệnh viện Chợ Rẫy, 201B Nguyễn Chí Thanh, Quận 5", "lat": 10.7579, "lon": 106.6596},
     {"name": "Chợ Lớn / Chợ Bình Tây", "address": "Chợ Bình Tây (Chợ Lớn), 57A Tháp Mười, Quận 6", "lat": 10.7495, "lon": 106.6510},
     {"name": "Crescent Mall", "address": "Crescent Mall, 101 Tôn Dật Tiên, Quận 7", "lat": 10.7291, "lon": 106.7216},
@@ -145,7 +152,7 @@ def _expand_gmaps_short_url(url: str, timeout_sec: float = 4.5) -> str:
         )
         final_url = resp.url or url
         resp.close()
-        _SHORTLINK_CACHE[url] = final_url
+        _cache_put(_SHORTLINK_CACHE, url, final_url)
         return final_url
     except Exception:
         return url
@@ -284,7 +291,7 @@ def reverse_geocode_hcm(lat: float, lon: float, timeout_sec: float = 3.0) -> dic
                 "address": formatted,
                 "source": "OpenStreetMap Nominatim",
             }
-            _REVERSE_CACHE[key] = result
+            _cache_put(_REVERSE_CACHE, key, result)
             return dict(result)
     except Exception:
         pass
@@ -415,5 +422,5 @@ def search_hcm_address(query: str, limit: int = 6, timeout_sec: float = 3.5) -> 
             break
 
     if remote_hits:
-        _SEARCH_CACHE[cache_key] = merged
+        _cache_put(_SEARCH_CACHE, cache_key, merged)
     return {"mode": "search", "items": merged}

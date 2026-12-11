@@ -16,9 +16,16 @@ _OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving/{lon1:.6f},{
 _GOOGLE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 _GOOGLE_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
-# Bộ nhớ đệm Python thuần để kéo slider tốc độ tức thì (< 50 ms) và tiết kiệm quota API
+# Bộ nhớ đệm Python thuần có giới hạn kích thước để tránh rò rỉ RAM khi chạy dài ngày
+_CACHE_MAX_SIZE = 512
 _MATRIX_CACHE: dict[tuple, tuple[list[list[float]], str]] = {}
 _ROUTE_CACHE: dict[tuple, tuple[float, list[list[float]], str]] = {}
+
+
+def _cache_put(cache: dict, key: tuple, value: object) -> None:
+    if len(cache) >= _CACHE_MAX_SIZE and key not in cache:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
 
 
 def clear_routing_cache() -> None:
@@ -121,7 +128,7 @@ def get_distance_matrix_km(
             if (use_google and clean_key and n > GOOGLE_MATRIX_MAX_ORDERS)
             else "Haversine × 1.3"
         )
-        _MATRIX_CACHE[cache_key] = (fallback, label)
+        _cache_put(_MATRIX_CACHE, cache_key, (fallback, label))
         return [row[:] for row in fallback], label
 
     waypoints = [
@@ -169,7 +176,7 @@ def get_distance_matrix_km(
             raise ValueError("Không nhận được tuyến hợp lệ từ Google Routes Matrix.")
 
         label = "Google Routes API"
-        _MATRIX_CACHE[cache_key] = (matrix, label)
+        _cache_put(_MATRIX_CACHE, cache_key, (matrix, label))
         return [row[:] for row in matrix], label
     except Exception:
         label = "Haversine × 1.3 (Dự phòng Offline/API)"
@@ -206,7 +213,7 @@ def get_route_geometry(
     fallback_pts = [[lat1, lon1], [lat2, lon2]]
 
     if mode == "haversine":
-        _ROUTE_CACHE[cache_key] = (fallback_dist, fallback_pts, "Haversine")
+        _cache_put(_ROUTE_CACHE, cache_key, (fallback_dist, fallback_pts, "Haversine"))
         return fallback_dist, [pt[:] for pt in fallback_pts], "Haversine"
 
     if mode == "osrm":
@@ -233,7 +240,7 @@ def get_route_geometry(
                 if "distance" in route0
                 else fallback_dist
             )
-            _ROUTE_CACHE[cache_key] = (dist_km, pts, "OSRM")
+            _cache_put(_ROUTE_CACHE, cache_key, (dist_km, pts, "OSRM"))
             return dist_km, [pt[:] for pt in pts], "OSRM"
         except Exception:
             return fallback_dist, fallback_pts, "Haversine"
@@ -271,7 +278,7 @@ def get_route_geometry(
             if "distanceMeters" in route0
             else fallback_dist
         )
-        _ROUTE_CACHE[cache_key] = (dist_km, pts, "Google Routes")
+        _cache_put(_ROUTE_CACHE, cache_key, (dist_km, pts, "Google Routes"))
         return dist_km, [pt[:] for pt in pts], "Google Routes"
     except Exception:
         return fallback_dist, fallback_pts, "Haversine"

@@ -29,6 +29,37 @@ TIME_EPS = 1e-6
 GOOGLE_MATRIX_MAX_ORDERS = 25
 PYVIS_MAX_ORDERS = 60
 
+# Cấu hình hậu tối ưu cân bằng tải Shipper bằng Hoán đổi chuỗi Kempe (BFS/DFS)
+KEMPE_DEFAULT_TRAVERSAL = "bfs"
+KEMPE_VALID_TRAVERSALS: tuple[str, ...] = ("bfs", "dfs")
+KEMPE_DEFAULT_MODE = "balanced"
+KEMPE_VALID_MODES: tuple[str, ...] = ("balanced", "orders", "distance")
+KEMPE_MAX_ITERS = 60
+KEMPE_TIME_BUDGET_SEC = 1.5
+KEMPE_MODE_WEIGHTS: dict[str, dict[str, float]] = {
+    "balanced": {
+        "order_spread": 12.0,
+        "order_std": 5.0,
+        "km_spread": 1.15,
+        "km_std": 0.90,
+        "total_km": 0.06,
+    },
+    "orders": {
+        "order_spread": 30.0,
+        "order_std": 14.0,
+        "km_spread": 0.25,
+        "km_std": 0.15,
+        "total_km": 0.01,
+    },
+    "distance": {
+        "order_spread": 0.60,
+        "order_std": 0.30,
+        "km_spread": 3.50,
+        "km_std": 2.40,
+        "total_km": 0.15,
+    },
+}
+
 # Bảng màu đồng nhất giữa PyVis, Google Maps và bảng lịch trình (16 màu tương phản cao)
 PALETTE_HEX: list[str] = [
     "#E74C3C",  # Shipper 1 - Đỏ

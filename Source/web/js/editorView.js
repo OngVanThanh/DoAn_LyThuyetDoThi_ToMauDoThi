@@ -488,14 +488,6 @@ export function createEditorView(state, onApplyOrders, onResetSample, nextUnique
     }
     searchTimer = setTimeout(() => resolveSearchOrGmaps(val, false), 220);
   });
-  searchInput.addEventListener("paste", () => {
-    setTimeout(() => {
-      const val = searchInput.value.trim();
-      if (looksLikeGoogleMapsUrl(val)) {
-        resolveSearchOrGmaps(val, true);
-      }
-    }, 30);
-  });
   searchInput.addEventListener("keydown", e => {
     if (e.key === "Enter") {
       e.preventDefault();

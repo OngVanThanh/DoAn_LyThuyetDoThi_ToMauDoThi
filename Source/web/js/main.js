@@ -211,7 +211,7 @@ async function switchTab(target) {
 
   setDrawerOpen(false);
   requestAnimationFrame(async () => {
-    if (target === "tab1") graphView.relayout();
+    if (target === "tab1") graphView.resize();
     if (target === "tab2") await mapView.refresh();
     if (target === "tab4") chartsView.render();
   });
@@ -244,18 +244,56 @@ async function loadLargeAndSolve() {
 
 function openScaleModal(data) {
   state.lastScaleBenchmark = data;
+  const kempeTag = data.enable_kempe ? ` · Kempe ${(data.kempe_traversal || "bfs").toUpperCase()}` : "";
   document.getElementById("scaleModalSub").textContent =
-    `Tốc độ ${data.speed_kmh} km/h · Bàn giao ${data.service_min}p · ${data.peak_hour ? "Giờ cao điểm" : "Thấp điểm"} · seed=${data.seed}`;
-  document.getElementById("scaleModalBody").innerHTML = data.rows.map(r => `
-    <tr>
-      <td class="mono num" style="font-weight:600;">${r.n}</td>
-      <td class="mono num">${r.edges}</td>
-      <td class="mono num">${r.greedy_avg_shippers}</td>
-      <td class="mono num accent-primary" style="font-weight:700;">${r.wp_shippers}</td>
-      <td class="mono num">${r.dsatur_shippers}</td>
-      <td class="mono num">${r.wp_ms.toFixed(3)}</td>
-      <td class="mono num accent-ok" style="font-weight:600;">${r.wp_saved_pct.toFixed(1)}%</td>
-    </tr>`).join("");
+    `Tốc độ ${data.speed_kmh} km/h · Bàn giao ${data.service_min}p · ${data.peak_hour ? "Giờ cao điểm" : "Thấp điểm"} · seed=${data.seed}${kempeTag}`;
+
+  const theadRow = document.querySelector("#scaleModalBackdrop thead tr");
+  if (theadRow) {
+    theadRow.innerHTML = data.enable_kempe
+      ? `
+        <th class="num">Quy mô |V|</th>
+        <th class="num">Cạnh |E|</th>
+        <th class="num">Greedy TB</th>
+        <th class="num">WP SP</th>
+        <th class="num">DSATUR</th>
+        <th class="num">Δ đơn (WP→K)</th>
+        <th class="num">Δ km (WP→K)</th>
+        <th class="num">Swap / ms</th>`
+      : `
+        <th class="num">Quy mô |V|</th>
+        <th class="num">Cạnh |E|</th>
+        <th class="num">Greedy TB</th>
+        <th class="num">WP Shipper</th>
+        <th class="num">DSATUR</th>
+        <th class="num">WP (ms)</th>
+        <th class="num">Tiết kiệm</th>`;
+  }
+
+  document.getElementById("scaleModalBody").innerHTML = data.rows.map(r => (
+    data.enable_kempe
+      ? `
+        <tr>
+          <td class="mono num" style="font-weight:600;">${r.n}</td>
+          <td class="mono num">${r.edges}</td>
+          <td class="mono num">${r.greedy_avg_shippers}</td>
+          <td class="mono num accent-primary" style="font-weight:700;">${r.wp_shippers}</td>
+          <td class="mono num">${r.dsatur_shippers}</td>
+          <td class="mono num accent-ok" style="font-weight:600;">${r.wp_order_spread ?? "—"} → ${r.kempe_order_spread ?? "—"}</td>
+          <td class="mono num accent-ok" style="font-weight:600;">${r.wp_km_spread != null ? Number(r.wp_km_spread).toFixed(1) : "—"} → ${r.kempe_km_spread != null ? Number(r.kempe_km_spread).toFixed(1) : "—"}</td>
+          <td class="mono num">${r.kempe_swaps ?? 0} / ${r.kempe_ms != null ? Number(r.kempe_ms).toFixed(1) : "0.0"}</td>
+        </tr>`
+      : `
+        <tr>
+          <td class="mono num" style="font-weight:600;">${r.n}</td>
+          <td class="mono num">${r.edges}</td>
+          <td class="mono num">${r.greedy_avg_shippers}</td>
+          <td class="mono num accent-primary" style="font-weight:700;">${r.wp_shippers}</td>
+          <td class="mono num">${r.dsatur_shippers}</td>
+          <td class="mono num">${r.wp_ms.toFixed(3)}</td>
+          <td class="mono num accent-ok" style="font-weight:600;">${r.wp_saved_pct.toFixed(1)}%</td>
+        </tr>`
+  )).join("");
   document.getElementById("scaleModalBackdrop").classList.remove("hidden");
 }
 
@@ -490,6 +528,9 @@ function bindGlobalEvents() {
         service_min: state.serviceMin,
         peak_hour: peak,
         seed,
+        enable_kempe: state.enableKempe,
+        kempe_traversal: state.kempeTraversal,
+        kempe_mode: state.kempeMode,
       });
       openScaleModal(data);
     } catch (err) {
@@ -507,15 +548,27 @@ function bindGlobalEvents() {
   document.getElementById("exportScaleCsvBtn").addEventListener("click", () => {
     const d = state.lastScaleBenchmark;
     if (!d) return;
-    const lines = ["Quy_Mo_V,Canh_E,Greedy_TB_Shipper,WP_Shipper,DSATUR_Shipper,WP_ms,Tiet_Kiem_Pct"];
-    d.rows.forEach(r => lines.push(`${r.n},${r.edges},${r.greedy_avg_shippers},${r.wp_shippers},${r.dsatur_shippers},${r.wp_ms},${r.wp_saved_pct}`));
-    downloadTextCsv("Thuc_Nghiem_5_Moc_TPHCM.csv", lines.join("\n"));
+    if (d.enable_kempe) {
+      const lines = [
+        "Quy_Mo_V,Canh_E,Greedy_TB_Shipper,WP_Shipper,DSATUR_Shipper,WP_Delta_Don,Kempe_Delta_Don,WP_Delta_Km,Kempe_Delta_Km,Kempe_Swaps,Kempe_ms",
+      ];
+      d.rows.forEach(r =>
+        lines.push(
+          `${r.n},${r.edges},${r.greedy_avg_shippers},${r.wp_shippers},${r.dsatur_shippers},${r.wp_order_spread ?? ""},${r.kempe_order_spread ?? ""},${r.wp_km_spread ?? ""},${r.kempe_km_spread ?? ""},${r.kempe_swaps ?? 0},${r.kempe_ms ?? 0}`
+        )
+      );
+      downloadTextCsv("Thuc_Nghiem_5_Moc_Kempe_TPHCM.csv", lines.join("\n"));
+    } else {
+      const lines = ["Quy_Mo_V,Canh_E,Greedy_TB_Shipper,WP_Shipper,DSATUR_Shipper,WP_ms,Tiet_Kiem_Pct"];
+      d.rows.forEach(r => lines.push(`${r.n},${r.edges},${r.greedy_avg_shippers},${r.wp_shippers},${r.dsatur_shippers},${r.wp_ms},${r.wp_saved_pct}`));
+      downloadTextCsv("Thuc_Nghiem_5_Moc_TPHCM.csv", lines.join("\n"));
+    }
     showToast("Đã xuất bảng thực nghiệm 5 mốc (.csv).");
   });
 
   // ResizeObserver for crisp canvases
   const ro = new ResizeObserver(() => {
-    if (state.activeTab === "tab1") graphView.relayout();
+    if (state.activeTab === "tab1") graphView.resize();
     if (state.activeTab === "tab2") mapView.resize();
     if (state.activeTab === "tab4") chartsView.drawAll();
   });

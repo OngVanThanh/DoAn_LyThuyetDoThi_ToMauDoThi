@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 from pathlib import Path
 from typing import BinaryIO
 
@@ -16,10 +17,17 @@ REQUIRED_COLUMNS = ["id", "address", "start_time", "end_time", "lat", "lon"]
 
 
 def _parse_time_cell(value: object) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"Định dạng giờ không hợp lệ: {value!r}")
     if isinstance(value, (int, float)) and not pd.isna(value):
         # Hỗ trợ trường hợp người dùng upload file số giờ thập phân (vd 8.5) hoặc phút
         num = float(value)
-        return num * 60.0 if num <= 24.0 else num
+        if not math.isfinite(num):
+            raise ValueError(f"Giá trị giờ không hợp lệ: {value!r}")
+        minutes = num * 60.0 if num < 24.0 else num
+        if not (0.0 <= minutes < 1440.0):
+            raise ValueError(f"Giờ ngoài phạm vi 00:00–23:59: {value!r}")
+        return minutes
     text = str(value).strip()
     if len(text) == 8 and text.count(":") == 2:
         text = text[:5]
@@ -100,6 +108,11 @@ def export_schedule_to_excel(
     service_time_min: float = DEFAULT_SERVICE_MIN,
 ) -> bytes:
     """Xuất lịch trình phân công Shipper (xuất phát từ ĐH Sư phạm TP.HCM) thành file Excel (.xlsx) 2 sheet."""
+    if isinstance(avg_speed_kmh, bool) or not math.isfinite(avg_speed_kmh) or avg_speed_kmh <= 0:
+        raise ValueError("Tốc độ di chuyển trung bình phải lớn hơn 0 km/h.")
+    if dist_matrix_km is not None and len(dist_matrix_km) != len(orders):
+        raise ValueError("Kích thước ma trận khoảng cách không khớp số lượng đơn hàng.")
+
     groups: dict[int, list[tuple[int, Order]]] = {}
     for idx, order in enumerate(orders):
         shipper = colors.get(idx, 1)

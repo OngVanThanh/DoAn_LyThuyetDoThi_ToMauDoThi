@@ -147,37 +147,41 @@ function syncKempeControls() {
 
     const focus = hoveredNode !== -1 ? hoveredNode : selectedNode;
     const activeKempeStep =
-  state.enableKempe && activeKempeIndex >= 0 ? kempeSteps[activeKempeIndex] : null;
-const kempeNodeSet = new Set();
-const kempeEdgeSet = new Set();
+      replayStep === null && state.enableKempe && activeKempeIndex >= 0
+        ? kempeSteps[activeKempeIndex]
+        : null;
+    const kempeNodeSet = new Set();
+    const kempeEdgeSet = new Set();
 
-if (activeKempeStep) {
-  const rawNodes =
-    activeKempeStep.nodes ??
-    activeKempeStep.chain ??
-    activeKempeStep.vertices ??
-    [];
-  for (const u of rawNodes) {
-    if (typeof u === "number") kempeNodeSet.add(u);
-  }
+    if (activeKempeStep) {
+      const rawNodes =
+        activeKempeStep.nodes ??
+        activeKempeStep.chain ??
+        activeKempeStep.vertices ??
+        [];
+      for (const u of rawNodes) {
+        if (typeof u === "number") kempeNodeSet.add(u);
+      }
 
-  const rawEdges = activeKempeStep.edges ?? [];
-  for (const edge of rawEdges) {
-    if (Array.isArray(edge) && edge.length >= 2) {
-      const a = Math.min(edge[0], edge[1]);
-      const b = Math.max(edge[0], edge[1]);
-      kempeEdgeSet.add(`${a}-${b}`);
+      const rawEdges = activeKempeStep.edges ?? [];
+      for (const edge of rawEdges) {
+        if (Array.isArray(edge) && edge.length >= 2) {
+          const a = Math.min(edge[0], edge[1]);
+          const b = Math.max(edge[0], edge[1]);
+          kempeEdgeSet.add(`${a}-${b}`);
+        }
+      }
+
+      if (kempeEdgeSet.size === 0 && rawNodes.length > 1) {
+        for (let i = 0; i < rawNodes.length - 1; i++) {
+          const a = Math.min(rawNodes[i], rawNodes[i + 1]);
+          const b = Math.max(rawNodes[i], rawNodes[i + 1]);
+          if (adjSets[a]?.has(b)) {
+            kempeEdgeSet.add(`${a}-${b}`);
+          }
+        }
+      }
     }
-  }
-
-  if (kempeEdgeSet.size === 0 && rawNodes.length > 1) {
-    for (let i = 0; i < rawNodes.length - 1; i++) {
-      const a = Math.min(rawNodes[i], rawNodes[i + 1]);
-      const b = Math.max(rawNodes[i], rawNodes[i + 1]);
-      kempeEdgeSet.add(`${a}-${b}`);
-    }
-  }
-}
 
     for (const a of nodes) {
       for (const v of adjSets[a.idx] || []) {
@@ -431,10 +435,10 @@ syncKempeControls();
       const hex = state.result.shipper_colors[String(sid)] || "#0071E3";
       tooltip.innerHTML = `
         <div style="font-weight:650;display:flex;align-items:center;gap:6px;">
-          <span class="color-dot" style="background:${hex}"></span>${o.id} · Shipper ${sid}
+          <span class="color-dot" style="background:${escapeHtml(hex)}"></span>${escapeHtml(o.id)} · Shipper ${sid}
         </div>
-        <div class="muted">${o.address}</div>
-        <div class="mono" style="margin-top:3px;">${o.start}–${o.end} · deg = ${state.result.degrees[hit.idx]}</div>`;
+        <div class="muted">${escapeHtml(o.address)}</div>
+        <div class="mono" style="margin-top:3px;">${escapeHtml(o.start)}–${escapeHtml(o.end)} · deg = ${state.result.degrees[hit.idx]}</div>`;
       tooltip.style.left = `${Math.min(r.width - 230, mx + 14)}px`;
       tooltip.style.top = `${Math.max(8, my - 14)}px`;
       tooltip.classList.remove("hidden");
@@ -460,5 +464,17 @@ kempeNextBtn?.addEventListener("click", () => {
   syncKempeControls();
   draw();
 });
-  return { update, draw, relayout: () => { initLayout(); draw(); }, stopReplay };
+  return {
+    update,
+    draw,
+    resize: () => {
+      if (!nodes.length) initLayout();
+      draw();
+    },
+    relayout: () => {
+      initLayout();
+      draw();
+    },
+    stopReplay,
+  };
 }

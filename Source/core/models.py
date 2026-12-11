@@ -164,8 +164,8 @@ def validate_orders(orders: list[Order]) -> list[str]:
         if not (math.isfinite(order.start_min) and math.isfinite(order.end_min)):
             errors.append(f"Dòng {idx} ({oid or '?'}): Thời gian không hợp lệ.")
         else:
-            if order.start_min < 0 or order.end_min > 1440:
-                errors.append(f"Dòng {idx} ({oid or '?'}): Thời gian phải nằm trong 00:00–24:00.")
+            if order.start_min < 0 or order.end_min >= 1440:
+                errors.append(f"Dòng {idx} ({oid or '?'}): Thời gian phải nằm trong 00:00–23:59.")
             if order.start_min >= order.end_min:
                 errors.append(
                     f"Dòng {idx} ({oid or '?'}): Giờ bắt đầu ({min_to_time_str(order.start_min)}) "

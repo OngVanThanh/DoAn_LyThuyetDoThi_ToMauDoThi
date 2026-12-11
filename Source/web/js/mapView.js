@@ -1145,15 +1145,6 @@ export function createMapView(state, onSelectCoord) {
       searchTimer = setTimeout(() => runPlaceSearch(val, false), 220);
     });
 
-    searchInput.addEventListener("paste", () => {
-      setTimeout(() => {
-        const val = searchInput.value.trim();
-        if (looksLikeGmapsOrCoords(val)) {
-          runPlaceSearch(val, true);
-        }
-      }, 30);
-    });
-
     searchInput.addEventListener("keydown", e => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -1262,6 +1253,7 @@ export function createMapView(state, onSelectCoord) {
   });
   canvas.addEventListener("pointermove", e => {
     const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     if (isPanning) {
       const dx = e.clientX - panLastX, dy = e.clientY - panLastY;

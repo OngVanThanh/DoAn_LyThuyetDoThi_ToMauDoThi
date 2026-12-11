@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from config import TIME_EPS
 from core.models import Order
 from services.routing_service import get_distance_matrix_km
@@ -21,8 +23,8 @@ def build_conflict_graph(
     Hai đơn (i, j) có cạnh xung đột khi KHÔNG thể phục vụ nối tiếp theo cả hai chiều:
         end_i + s_i + t(i, j) > start_j  VÀ  end_j + s_j + t(j, i) > start_i
     """
-    if avg_speed_kmh <= 0:
-        raise ValueError("Tốc độ di chuyển trung bình phải lớn hơn 0 km/h.")
+    if isinstance(avg_speed_kmh, bool) or not math.isfinite(avg_speed_kmh) or avg_speed_kmh <= 0:
+        raise ValueError("Tốc độ di chuyển trung bình phải là số hữu hạn lớn hơn 0 km/h.")
 
     n = len(orders)
     adj: dict[int, set[int]] = {i: set() for i in range(n)}

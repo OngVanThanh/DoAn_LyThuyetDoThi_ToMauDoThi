@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 import threading
 import time
 import webbrowser
@@ -20,6 +21,10 @@ from config import (
     DEPOT_HCMUE,
     GOOGLE_MATRIX_MAX_ORDERS,
     HCM_CENTER,
+    KEMPE_DEFAULT_MODE,
+    KEMPE_DEFAULT_TRAVERSAL,
+    KEMPE_VALID_MODES,
+    KEMPE_VALID_TRAVERSALS,
     LARGE_DATA_PATH,
     PALETTE_HEX,
     PYVIS_MAX_ORDERS,
@@ -29,6 +34,8 @@ from config import (
     load_google_maps_api_key,
 )
 from core.algorithms import (
+    balance_coloring_kempe,
+    compute_balance_metrics,
     compute_clique_lower_bound,
     dsatur_coloring,
     is_valid_coloring,
@@ -55,9 +62,14 @@ from services.geocoding_service import (
     reverse_geocode_hcm,
     search_hcm_address,
 )
-from services.routing_service import build_google_maps_dir_url, get_route_geometry
+from services.routing_service import (
+    build_google_maps_dir_url,
+    compute_depot_distances_km,
+    get_route_geometry,
+)
 
 WEB_DIR = SOURCE_DIR / "web"
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # Giới hạn 5 MB cho file upload CSV/Excel
 
 
 def _order_to_dict(order: Order) -> dict:
@@ -74,6 +86,15 @@ def _order_to_dict(order: Order) -> dict:
     }
 
 
+def _strict_float(value: object, field_name: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"Trường '{field_name}' không được là kiểu boolean.")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError(f"Trường '{field_name}' phải là số hữu hạn.")
+    return num
+
+
 def _parse_orders_payload(raw_list: list[dict], default_service_min: float = DEFAULT_SERVICE_MIN) -> tuple[list[Order], list[str]]:
     if not isinstance(raw_list, list) or len(raw_list) == 0:
         return [], ["Danh sách đơn hàng không được rỗng."]
@@ -82,21 +103,23 @@ def _parse_orders_payload(raw_list: list[dict], default_service_min: float = DEF
     parse_errors: list[str] = []
     for idx, item in enumerate(raw_list, start=1):
         try:
+            if not isinstance(item, dict):
+                raise ValueError("Mỗi đơn hàng phải là một đối tượng JSON.")
             oid = str(item.get("id", "")).strip()
             addr = str(item.get("address", "")).strip()
             s_min = (
-                float(item["start_min"])
+                _strict_float(item["start_min"], "start_min")
                 if "start_min" in item and item.get("start") is None
                 else time_str_to_min(str(item.get("start", "")))
             )
             e_min = (
-                float(item["end_min"])
+                _strict_float(item["end_min"], "end_min")
                 if "end_min" in item and item.get("end") is None
                 else time_str_to_min(str(item.get("end", "")))
             )
-            lat = float(item.get("lat"))
-            lon = float(item.get("lon"))
-            svc = float(item.get("service_time_min", default_service_min))
+            lat = _strict_float(item.get("lat"), "lat")
+            lon = _strict_float(item.get("lon"), "lon")
+            svc = _strict_float(item.get("service_time_min", default_service_min), "service_time_min")
             orders.append(Order(oid, addr, s_min, e_min, lat, lon, svc))
         except Exception as exc:
             parse_errors.append(f"Dòng {idx}: Dữ liệu chưa đúng định dạng ({exc}).")
@@ -117,13 +140,68 @@ async def _read_json_body(request: Request) -> tuple[dict | None, JSONResponse |
 
 
 def _parse_positive_float(value: object, name: str, min_val: float, max_val: float) -> tuple[float | None, str | None]:
+    if isinstance(value, bool):
+        return None, f"Tham số '{name}' phải là số hợp lệ."
     try:
         num = float(value)
     except (TypeError, ValueError):
         return None, f"Tham số '{name}' phải là số hợp lệ."
-    if not (min_val <= num <= max_val):
+    if not math.isfinite(num) or not (min_val <= num <= max_val):
         return None, f"Tham số '{name}' phải nằm trong khoảng {min_val}–{max_val}."
     return num, None
+
+
+def _parse_colors_param(body: dict, num_orders: int) -> tuple[dict[int, int] | None, str | None]:
+    """Xác thực trường `colors` (mảng mã màu Shipper >= 1); trả lỗi 400 nếu sai kiểu/giá trị."""
+    if "colors" not in body:
+        return {i: 1 for i in range(num_orders)}, None
+    colors_raw = body.get("colors")
+    if not isinstance(colors_raw, list):
+        return None, "Tham số 'colors' phải là một danh sách mã Shipper nguyên dương (>= 1)."
+
+    colors_map: dict[int, int] = {}
+    for idx in range(num_orders):
+        if idx >= len(colors_raw):
+            colors_map[idx] = 1
+            continue
+        raw_val = colors_raw[idx]
+        if isinstance(raw_val, bool):
+            return None, f"Mã Shipper tại vị trí {idx} không hợp lệ: {raw_val!r}."
+        if isinstance(raw_val, float) and not raw_val.is_integer():
+            return None, f"Mã Shipper tại vị trí {idx} phải là số nguyên dương (>= 1)."
+        try:
+            sid = int(raw_val)
+        except (TypeError, ValueError):
+            return None, f"Mã Shipper tại vị trí {idx} không hợp lệ: {raw_val!r}."
+        if sid < 1:
+            return None, f"Mã Shipper tại vị trí {idx} phải >= 1, nhận được: {sid}."
+        colors_map[idx] = sid
+    return colors_map, None
+
+
+def _parse_kempe_params(body: dict) -> tuple[bool, str, str, str | None]:
+    enable_kempe = bool(body.get("enable_kempe", body.get("use_kempe", False)))
+    raw_trav = body.get("kempe_traversal", body.get("kempe_method", KEMPE_DEFAULT_TRAVERSAL))
+    kempe_traversal = str(KEMPE_DEFAULT_TRAVERSAL if raw_trav is None else raw_trav).strip().lower()
+    if kempe_traversal not in KEMPE_VALID_TRAVERSALS:
+        return (
+            False,
+            KEMPE_DEFAULT_TRAVERSAL,
+            KEMPE_DEFAULT_MODE,
+            f"Tham số 'kempe_traversal' không hợp lệ: {raw_trav!r} (chỉ hỗ trợ 'bfs' hoặc 'dfs').",
+        )
+
+    raw_mode = body.get("kempe_mode", KEMPE_DEFAULT_MODE)
+    kempe_mode = str(KEMPE_DEFAULT_MODE if raw_mode is None else raw_mode).strip().lower()
+    if kempe_mode not in KEMPE_VALID_MODES:
+        return (
+            False,
+            KEMPE_DEFAULT_TRAVERSAL,
+            KEMPE_DEFAULT_MODE,
+            f"Tham số 'kempe_mode' không hợp lệ: {raw_mode!r} (chỉ hỗ trợ 'balanced', 'orders', 'distance').",
+        )
+
+    return enable_kempe, kempe_traversal, kempe_mode, None
 
 
 async def api_config(request: Request) -> JSONResponse:
@@ -137,8 +215,13 @@ async def api_config(request: Request) -> JSONResponse:
             "google_matrix_max_orders": GOOGLE_MATRIX_MAX_ORDERS,
             "pyvis_max_orders": PYVIS_MAX_ORDERS,
             "palette_hex": PALETTE_HEX,
-            "env_google_api_key": env_key,
             "has_env_google_key": bool(env_key),
+            "kempe_defaults": {
+                "traversal": KEMPE_DEFAULT_TRAVERSAL,
+                "mode": KEMPE_DEFAULT_MODE,
+                "valid_traversals": list(KEMPE_VALID_TRAVERSALS),
+                "valid_modes": list(KEMPE_VALID_MODES),
+            },
         }
     )
 
@@ -175,13 +258,20 @@ async def api_benchmark_scale(request: Request) -> JSONResponse:
         return JSONResponse({"errors": [err]}, status_code=400)
 
     peak_hour = bool(body.get("peak_hour", True))
+    raw_seed = body.get("seed", 42)
+    if isinstance(raw_seed, bool) or (isinstance(raw_seed, float) and not raw_seed.is_integer()):
+        return JSONResponse({"errors": ["Tham số 'seed' phải là số nguyên."]}, status_code=400)
     try:
-        seed = int(body.get("seed", 42))
+        seed = int(raw_seed)
     except (TypeError, ValueError):
         return JSONResponse({"errors": ["Tham số 'seed' phải là số nguyên."]}, status_code=400)
     scales = body.get("scales") or [12, 50, 100, 300, 500]
     if not isinstance(scales, list) or not scales:
         return JSONResponse({"errors": ["Danh sách 'scales' không hợp lệ."]}, status_code=400)
+
+    enable_kempe, kempe_traversal, kempe_mode, kempe_err = _parse_kempe_params(body)
+    if kempe_err:
+        return JSONResponse({"errors": [kempe_err]}, status_code=400)
 
     ensure_large_dataset_exists()
     rows: list[dict] = []
@@ -199,27 +289,53 @@ async def api_benchmark_scale(request: Request) -> JSONResponse:
         else:
             orders = generate_random_hcm_orders(n, peak_hour=peak_hour, seed=seed, service_time_min=service_min)
 
-        adj, _, _ = build_conflict_graph(
+        adj, dist_matrix_km, _ = build_conflict_graph(
             orders,
             avg_speed_kmh=speed_kmh,
             service_time_min=service_min,
             use_google=False,
         )
-        comp = run_ordering_comparison(adj, random_trials=10, seed=seed)
-        rand_row, wp_row, ds_row = comp["rows"]
-        rows.append(
-            {
-                "n": len(orders),
-                "edges": comp["num_edges"],
-                "greedy_avg_shippers": rand_row["shippers"],
-                "wp_shippers": wp_row["shippers"],
-                "dsatur_shippers": ds_row["shippers"],
-                "clique_lb": comp["clique_lower_bound"],
-                "wp_ms": wp_row["elapsed_ms"],
-                "dsatur_ms": ds_row["elapsed_ms"],
-                "wp_saved_pct": comp["wp_saved_vs_random_pct"],
-            }
+        depot_dists_km = compute_depot_distances_km(orders)
+        comp = run_ordering_comparison(
+            adj,
+            random_trials=10,
+            seed=seed,
+            orders=orders,
+            dist_matrix_km=dist_matrix_km,
+            depot_dists_km=depot_dists_km,
+            enable_kempe=enable_kempe,
+            kempe_traversal=kempe_traversal,
+            kempe_mode=kempe_mode,
         )
+        rand_row, wp_row, ds_row = comp["rows"][:3]
+        scale_row: dict = {
+            "n": len(orders),
+            "edges": comp["num_edges"],
+            "greedy_avg_shippers": rand_row["shippers"],
+            "wp_shippers": wp_row["shippers"],
+            "dsatur_shippers": ds_row["shippers"],
+            "clique_lb": comp["clique_lower_bound"],
+            "wp_ms": wp_row["elapsed_ms"],
+            "dsatur_ms": ds_row["elapsed_ms"],
+            "wp_saved_pct": comp["wp_saved_vs_random_pct"],
+            "wp_order_spread": wp_row.get("order_spread"),
+            "wp_km_spread": wp_row.get("km_spread"),
+            "wp_km_std": wp_row.get("km_std"),
+        }
+        if enable_kempe and len(comp["rows"]) > 3:
+            k_row = comp["rows"][3]
+            scale_row.update(
+                {
+                    "kempe_traversal": kempe_traversal,
+                    "kempe_mode": kempe_mode,
+                    "kempe_order_spread": k_row.get("order_spread"),
+                    "kempe_km_spread": k_row.get("km_spread"),
+                    "kempe_km_std": k_row.get("km_std"),
+                    "kempe_swaps": k_row.get("kempe_swaps", 0),
+                    "kempe_ms": k_row.get("kempe_ms", 0.0),
+                }
+            )
+        rows.append(scale_row)
 
     return JSONResponse(
         {
@@ -227,6 +343,9 @@ async def api_benchmark_scale(request: Request) -> JSONResponse:
             "service_min": service_min,
             "peak_hour": peak_hour,
             "seed": seed,
+            "enable_kempe": enable_kempe,
+            "kempe_traversal": kempe_traversal,
+            "kempe_mode": kempe_mode,
             "rows": rows,
         }
     )
@@ -279,6 +398,8 @@ async def api_upload_orders(request: Request) -> JSONResponse:
     content = await upload.read()
     if not content:
         return JSONResponse({"errors": ["File tải lên bị trống (0 byte)."]}, status_code=400)
+    if len(content) > MAX_UPLOAD_BYTES:
+        return JSONResponse({"errors": ["File tải lên vượt quá giới hạn tối đa 5 MB."]}, status_code=400)
 
     try:
         buf = io.BytesIO(content)
@@ -323,6 +444,10 @@ async def api_solve(request: Request) -> JSONResponse:
     if algorithm not in ("welsh_powell", "dsatur", "greedy_raw"):
         return JSONResponse({"errors": [f"Thuật toán không được hỗ trợ: {algorithm!r}"]}, status_code=400)
 
+    enable_kempe, kempe_traversal, kempe_mode, kempe_err = _parse_kempe_params(body)
+    if kempe_err:
+        return JSONResponse({"errors": [kempe_err]}, status_code=400)
+
     use_google = bool(body.get("use_google", True))
     api_key = str(body.get("api_key", "")).strip() or load_google_maps_api_key()
 
@@ -339,12 +464,38 @@ async def api_solve(request: Request) -> JSONResponse:
     )
 
     if algorithm == "welsh_powell":
-        colors, visit_order, elapsed_ms = welsh_powell_greedy(adj, sort_by_degree=True)
+        base_colors, visit_order, base_elapsed_ms = welsh_powell_greedy(adj, sort_by_degree=True)
     elif algorithm == "dsatur":
-        colors, visit_order, elapsed_ms = dsatur_coloring(adj)
+        base_colors, visit_order, base_elapsed_ms = dsatur_coloring(adj)
     else:
-        colors, visit_order, elapsed_ms = welsh_powell_greedy(adj, sort_by_degree=False)
+        base_colors, visit_order, base_elapsed_ms = welsh_powell_greedy(adj, sort_by_degree=False)
 
+    depot_dists_km = compute_depot_distances_km(orders)
+    if enable_kempe:
+        kempe_res = balance_coloring_kempe(
+            adj,
+            base_colors,
+            orders,
+            dist_matrix_km,
+            depot_dists_km=depot_dists_km,
+            traversal=kempe_traversal,
+            mode=kempe_mode,
+        )
+        colors = kempe_res["colors"]
+        before_metrics = kempe_res["before_metrics"]
+        after_metrics = kempe_res["after_metrics"]
+        kempe_step_dicts = kempe_res["step_dicts"]
+        kempe_swaps = kempe_res["num_swaps"]
+        kempe_ms = kempe_res["elapsed_ms"]
+    else:
+        colors = base_colors
+        before_metrics = compute_balance_metrics(base_colors, orders, dist_matrix_km, depot_dists_km)
+        after_metrics = before_metrics
+        kempe_step_dicts = []
+        kempe_swaps = 0
+        kempe_ms = 0.0
+
+    elapsed_ms = base_elapsed_ms + kempe_ms
     valid = is_valid_coloring(adj, colors)
     num_shippers = max(colors.values(), default=0)
     num_edges = count_edges(adj)
@@ -435,23 +586,58 @@ async def api_solve(request: Request) -> JSONResponse:
             }
         )
 
-    algo_comparison = run_ordering_comparison(adj, random_trials=20, seed=42)
+    algo_comparison = run_ordering_comparison(
+        adj,
+        random_trials=20,
+        seed=42,
+        orders=orders,
+        dist_matrix_km=dist_matrix_km,
+        depot_dists_km=depot_dists_km,
+        enable_kempe=enable_kempe,
+        kempe_traversal=kempe_traversal,
+        kempe_mode=kempe_mode,
+        include_bfs_dfs=bool(enable_kempe and len(orders) <= 150),
+    )
     traffic_rows = run_traffic_scenario_benchmark(
         orders,
         speeds=(15.0, 25.0, 35.0),
         service_time_min=service_min,
         use_google=False,
         dist_matrix_km=dist_matrix_km,
+        enable_kempe=enable_kempe,
+        kempe_traversal=kempe_traversal,
+        kempe_mode=kempe_mode,
     )
 
     edges_list = [[u, v] for u in range(len(orders)) for v in sorted(adj[u]) if u < v]
     degrees = [len(adj[u]) for u in range(len(orders))]
     color_list = [colors[u] for u in range(len(orders))]
+    color_list_before = [base_colors[u] for u in range(len(orders))]
     shipper_colors = {str(s): get_shipper_color(s) for s in range(1, num_shippers + 1)}
+
+    balance_before_dict = before_metrics.to_dict()
+    balance_after_dict = after_metrics.to_dict()
+    kempe_summary = {
+        "enabled": enable_kempe,
+        "traversal": kempe_traversal,
+        "mode": kempe_mode,
+        "swap_count": kempe_swaps,
+        "num_swaps": kempe_swaps,
+        "elapsed_ms": kempe_ms,
+        "order_diff_before": balance_before_dict["order_spread"],
+        "order_diff_after": balance_after_dict["order_spread"],
+        "km_diff_before": balance_before_dict["km_spread"],
+        "km_diff_after": balance_after_dict["km_spread"],
+        "before": balance_before_dict,
+        "after": balance_after_dict,
+        "steps": kempe_step_dicts,
+        "swap_history": kempe_step_dicts,
+    }
 
     return JSONResponse(
         {
             "depot": DEPOT_HCMUE,
+            "algorithm": algorithm,
             "orders": [_order_to_dict(o) for o in orders],
             "num_orders": len(orders),
             "num_edges": num_edges,
@@ -463,9 +649,20 @@ async def api_solve(request: Request) -> JSONResponse:
             "edges": edges_list,
             "degrees": degrees,
             "colors": color_list,
+            "colors_before_kempe": color_list_before,
             "shipper_colors": shipper_colors,
             "visit_order": visit_order,
             "shipper_schedules": shipper_schedules,
+            "kempe_enabled": enable_kempe,
+            "kempe_traversal": kempe_traversal,
+            "kempe_method": kempe_traversal,
+            "kempe_mode": kempe_mode,
+            "kempe_swaps": kempe_swaps,
+            "kempe_ms": kempe_ms,
+            "balance_before": balance_before_dict,
+            "balance_after": balance_after_dict,
+            "kempe_steps": kempe_step_dicts,
+            "kempe_summary": kempe_summary,
             "benchmarks": {
                 "algo_comparison": algo_comparison,
                 "traffic_rows": traffic_rows,
@@ -491,9 +688,13 @@ async def api_map_routes(request: Request) -> JSONResponse:
     if errors:
         return JSONResponse({"errors": errors}, status_code=400)
 
+    colors_map, colors_err = _parse_colors_param(body, len(orders))
+    if colors_err or colors_map is None:
+        return JSONResponse({"errors": [colors_err or "Tham số 'colors' không hợp lệ."]}, status_code=400)
+
     groups: dict[int, list[tuple[int, Order]]] = {}
     for idx, o in enumerate(orders):
-        sid = int(colors_raw[idx]) if idx < len(colors_raw) else 1
+        sid = colors_map[idx]
         if selected_shipper != "ALL" and str(sid) != selected_shipper:
             continue
         groups.setdefault(sid, []).append((idx, o))
@@ -659,13 +860,16 @@ async def api_export_excel(request: Request) -> Response:
     if err:
         return JSONResponse({"errors": [err]}, status_code=400)
 
-    colors_raw = body.get("colors", [])
     use_google = bool(body.get("use_google", False))
     api_key = str(body.get("api_key", "")).strip() or load_google_maps_api_key()
 
     orders, errors = _parse_orders_payload(body.get("orders", []), default_service_min=service_min)
     if errors:
         return JSONResponse({"errors": errors}, status_code=400)
+
+    colors_map, colors_err = _parse_colors_param(body, len(orders))
+    if colors_err or colors_map is None:
+        return JSONResponse({"errors": [colors_err or "Tham số 'colors' không hợp lệ."]}, status_code=400)
 
     _, dist_matrix, _ = build_conflict_graph(
         orders,
@@ -674,7 +878,6 @@ async def api_export_excel(request: Request) -> Response:
         use_google=use_google,
         api_key=api_key,
     )
-    colors_map = {i: int(colors_raw[i]) if i < len(colors_raw) else 1 for i in range(len(orders))}
     xlsx_bytes = export_schedule_to_excel(
         orders,
         colors_map,
