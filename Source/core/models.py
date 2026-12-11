@@ -1,10 +1,11 @@
-"""Lớp dữ liệu Order, chuyển đổi thời gian theo phút và kiểm tra hợp lệ (Data Contract v2.0)."""
+"""Lớp dữ liệu Order, chỉ số cân bằng tải, chuyển đổi thời gian và kiểm tra hợp lệ (Data Contract v3.0)."""
 
 from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from config import DEFAULT_SERVICE_MIN
 
@@ -22,6 +23,101 @@ class Order:
     lat: float
     lon: float
     service_time_min: float = DEFAULT_SERVICE_MIN
+
+
+@dataclass
+class BalanceMetrics:
+    """Chỉ số đo lường mức độ cân bằng số đơn và quãng đường giữa các Shipper."""
+
+    orders_per_shipper: list[int]
+    km_per_shipper: list[float]
+    order_spread: int
+    order_std: float
+    km_spread: float
+    km_std: float
+    total_km: float
+
+    @classmethod
+    def from_loads(
+        cls,
+        orders_per_shipper: list[int],
+        km_per_shipper: list[float],
+    ) -> BalanceMetrics:
+        """Tính tự động toàn bộ chỉ số spread, std và total_km từ tải của từng Shipper."""
+        n = len(orders_per_shipper)
+        if n == 0:
+            return cls([], [], 0, 0.0, 0.0, 0.0, 0.0)
+
+        orders = [int(x) for x in orders_per_shipper]
+        order_spread = max(orders) - min(orders)
+        mean_orders = sum(orders) / n
+        order_std = round(
+            math.sqrt(sum((x - mean_orders) ** 2 for x in orders) / n),
+            3,
+        )
+
+        kms = [round(float(km), 2) for km in km_per_shipper]
+        if kms:
+            km_spread = round(max(kms) - min(kms), 2)
+            mean_km = sum(kms) / len(kms)
+            km_std = round(
+                math.sqrt(sum((x - mean_km) ** 2 for x in kms) / len(kms)),
+                3,
+            )
+            total_km = round(sum(kms), 2)
+        else:
+            km_spread, km_std, total_km = 0.0, 0.0, 0.0
+
+        return cls(
+            orders_per_shipper=orders,
+            km_per_shipper=kms,
+            order_spread=order_spread,
+            order_std=order_std,
+            km_spread=km_spread,
+            km_std=km_std,
+            total_km=total_km,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "orders_per_shipper": self.orders_per_shipper,
+            "km_per_shipper": self.km_per_shipper,
+            "order_spread": self.order_spread,
+            "order_std": self.order_std,
+            "km_spread": self.km_spread,
+            "km_std": self.km_std,
+            "total_km": self.total_km,
+        }
+
+
+@dataclass
+class KempeSwapStep:
+    """Lưu vết một bước hoán đổi chuỗi Kempe để replay và gắn nhãn điều chuyển trên UI."""
+
+    step_index: int = 0
+    from_shipper: int = 0
+    to_shipper: int = 0
+    chain_nodes: list[int] = field(default_factory=list)
+    moved_order_ids: list[str] = field(default_factory=list)
+    moved_orders: list[dict[str, Any]] = field(default_factory=list)
+    order_spread_before: int = 0
+    order_spread_after: int = 0
+    km_spread_before: float = 0.0
+    km_spread_after: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "step_index": self.step_index,
+            "from_shipper": self.from_shipper,
+            "to_shipper": self.to_shipper,
+            "chain_nodes": list(self.chain_nodes),
+            "moved_order_ids": list(self.moved_order_ids),
+            "moved_orders": list(self.moved_orders),
+            "order_spread_before": self.order_spread_before,
+            "order_spread_after": self.order_spread_after,
+            "km_spread_before": round(float(self.km_spread_before), 2),
+            "km_spread_after": round(float(self.km_spread_after), 2),
+        }
 
 
 def time_str_to_min(time_str: str) -> float:

@@ -78,6 +78,175 @@ function isDarkTheme() {
   return document.documentElement.getAttribute("data-theme") === "dark";
 }
 
+function ensureKempeMapStyles() {
+  if (document.getElementById("tv2-kempe-map-styles")) return;
+  const style = document.createElement("style");
+  style.id = "tv2-kempe-map-styles";
+  style.textContent = `
+    .map-balance-summary {
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border-radius: 12px;
+      background: rgba(248, 250, 252, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    [data-theme="dark"] .map-balance-summary {
+      background: rgba(30, 41, 59, 0.72);
+      border-color: rgba(148, 163, 184, 0.2);
+    }
+    .map-balance-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .map-balance-row + .map-balance-row {
+      margin-top: 4px;
+    }
+    .map-balance-val {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 650;
+    }
+    .kempe-delta-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(22, 163, 74, 0.14);
+      color: #15803d;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    [data-theme="dark"] .kempe-delta-pill {
+      background: rgba(34, 197, 94, 0.2);
+      color: #4ade80;
+    }
+    .kempe-move-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(37, 99, 235, 0.12);
+      color: #1d4ed8;
+      border: 1px solid rgba(37, 99, 235, 0.26);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    [data-theme="dark"] .kempe-move-tag {
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+      border-color: rgba(96, 165, 250, 0.32);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function normalizeShipperNum(raw) {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.trunc(raw);
+  if (typeof raw === "string") {
+    const cleaned = raw.trim().replace(/^s/i, "");
+    const num = Number(cleaned);
+    if (Number.isFinite(num) && num > 0) return Math.trunc(num);
+  }
+  return null;
+}
+
+function buildKempeTransferLookup(solveResult) {
+  const transferMap = new Map();
+  if (!solveResult) return transferMap;
+
+  const kempeOn = Boolean(
+    solveResult.kempe_enabled ??
+    solveResult.use_kempe ??
+    (Array.isArray(solveResult.kempe_steps) && solveResult.kempe_steps.length > 0)
+  );
+  if (!kempeOn) return transferMap;
+
+  const orders = Array.isArray(solveResult.orders) ? solveResult.orders : [];
+  const steps = Array.isArray(solveResult.kempe_steps) ? solveResult.kempe_steps : [];
+
+  const recordTransfer = (orderId, rawFrom, rawTo) => {
+    if (!orderId) return;
+    const fromId = normalizeShipperNum(rawFrom);
+    const toId = normalizeShipperNum(rawTo);
+    if (!fromId || !toId) return;
+
+    const existing = transferMap.get(orderId);
+    const originShipper = existing ? existing.from : fromId;
+    if (originShipper !== toId) {
+      transferMap.set(orderId, { from: originShipper, to: toId });
+    } else {
+      transferMap.delete(orderId);
+    }
+  };
+
+  for (const step of steps) {
+    if (!step || typeof step !== "object") continue;
+
+    if (Array.isArray(step.moved_orders) && step.moved_orders.length > 0) {
+      for (const item of step.moved_orders) {
+        const oid = item.order_id ?? item.id;
+        recordTransfer(
+          oid,
+          item.from_shipper ?? step.from_shipper,
+          item.to_shipper ?? step.to_shipper
+        );
+      }
+      continue;
+    }
+
+    if (Array.isArray(step.moved_order_ids) && step.moved_order_ids.length > 0) {
+      for (const oid of step.moved_order_ids) {
+        recordTransfer(oid, step.from_shipper, step.to_shipper);
+      }
+      continue;
+    }
+
+    const nodeList = step.chain_nodes ?? step.chain_node_indices ?? [];
+    if (Array.isArray(nodeList) && nodeList.length > 0) {
+      for (const idx of nodeList) {
+        const ord = orders[idx];
+        const oid = ord?.id ?? ord?.order_id;
+        recordTransfer(oid, step.from_shipper, step.to_shipper);
+      }
+    }
+  }
+
+  return transferMap;
+}
+
+function buildFallbackGoogleMapsUrl(stops, depot) {
+  if (!Array.isArray(stops) || !stops.length) return "https://www.google.com/maps";
+  const d = depot || DEPOT_HCMUE;
+  const origin = `${Number(d.lat).toFixed(6)},${Number(d.lon).toFixed(6)}`;
+  const dest = `${Number(stops[stops.length - 1].lat).toFixed(6)},${Number(stops[stops.length - 1].lon).toFixed(6)}`;
+  const params = new URLSearchParams({
+    api: "1",
+    origin,
+    destination: dest,
+    travelmode: "driving",
+  });
+  if (stops.length >= 2) {
+    const waypoints = stops
+      .slice(0, -1)
+      .slice(0, 9)
+      .map(s => `${Number(s.lat).toFixed(6)},${Number(s.lon).toFixed(6)}`)
+      .join("|");
+    params.set("waypoints", waypoints);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 function looksLikeGmapsOrCoords(text) {
   const low = String(text || "").trim().toLowerCase();
   if (!low) return false;
@@ -136,6 +305,8 @@ function parseGmapsOrCoordsClient(rawText) {
 }
 
 export function createMapView(state, onSelectCoord) {
+  ensureKempeMapStyles();
+
   const container = document.getElementById("mapContainer");
   const leafletDiv = document.getElementById("leafletMapDiv");
   const canvas = document.getElementById("mapCanvas");
@@ -509,7 +680,77 @@ export function createMapView(state, onSelectCoord) {
     });
   }
 
-  // ==================== RIGHT INSPECTOR PANEL (2-WAY SYNC) ====================
+  // ==================== BALANCE SUMMARY & RIGHT INSPECTOR PANEL ====================
+  function renderBalanceSummaryBar() {
+    if (!allRoutesData.length) return "";
+
+    const solveRes = state.result || {};
+    const after = solveRes.balance_after || solveRes.balance_metrics || solveRes.balance || null;
+    const before = solveRes.balance_before || null;
+    const kempeOn = Boolean(
+      solveRes.kempe_enabled ??
+      solveRes.use_kempe ??
+      state.kempeEnabled ??
+      (Array.isArray(solveRes.kempe_steps) && solveRes.kempe_steps.length > 0)
+    );
+
+    const ordersArr =
+      Array.isArray(after?.orders_per_shipper) && after.orders_per_shipper.length
+        ? after.orders_per_shipper.map(Number)
+        : allRoutesData.map(g => (g.stops || []).length);
+
+    const kmsArr =
+      Array.isArray(after?.km_per_shipper) && after.km_per_shipper.length
+        ? after.km_per_shipper.map(Number)
+        : allRoutesData.map(g => Number(g.total_km || 0));
+
+    const minOrders = ordersArr.length ? Math.min(...ordersArr) : 0;
+    const maxOrders = ordersArr.length ? Math.max(...ordersArr) : 0;
+    const minKm = kmsArr.length ? Math.min(...kmsArr).toFixed(1) : "0.0";
+    const maxKm = kmsArr.length ? Math.max(...kmsArr).toFixed(1) : "0.0";
+
+    let orderDeltaHtml = "";
+    let kmDeltaHtml = "";
+
+    if (kempeOn && before) {
+      const beforeOrderSpread =
+        before.order_spread ??
+        (Array.isArray(before.orders_per_shipper) && before.orders_per_shipper.length
+          ? Math.max(...before.orders_per_shipper) - Math.min(...before.orders_per_shipper)
+          : 0);
+      const afterOrderSpread = after?.order_spread ?? (maxOrders - minOrders);
+      const orderDiff = beforeOrderSpread - afterOrderSpread;
+
+      const beforeKmSpread =
+        before.km_spread ??
+        (Array.isArray(before.km_per_shipper) && before.km_per_shipper.length
+          ? Math.max(...before.km_per_shipper) - Math.min(...before.km_per_shipper)
+          : 0);
+      const afterKmSpread = after?.km_spread ?? (Number(maxKm) - Number(minKm));
+      const kmDiff = +(beforeKmSpread - afterKmSpread).toFixed(1);
+
+      if (orderDiff > 0) {
+        orderDeltaHtml = `<span class="kempe-delta-pill" title="Giảm chênh lệch số đơn nhờ Kempe">-${orderDiff} đơn</span>`;
+      }
+      if (kmDiff > 0) {
+        kmDeltaHtml = `<span class="kempe-delta-pill" title="Giảm chênh lệch quãng đường nhờ Kempe">-${kmDiff} km</span>`;
+      }
+    }
+
+    return `
+      <div class="map-balance-summary">
+        <div class="map-balance-row">
+          <span class="muted">Đơn:</span>
+          <span class="map-balance-val mono">${minOrders}–${maxOrders}${orderDeltaHtml}</span>
+        </div>
+        <div class="map-balance-row">
+          <span class="muted">Quãng đường:</span>
+          <span class="map-balance-val mono">${minKm}–${maxKm} km${kmDeltaHtml}</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderInspectorList() {
     if (!shipperList) return;
     if (!allRoutesData.length) {
@@ -517,21 +758,33 @@ export function createMapView(state, onSelectCoord) {
       return;
     }
 
-    shipperList.innerHTML = allRoutesData.map(group => {
+    const summaryHtml = renderBalanceSummaryBar();
+    const kempeTransferMap = buildKempeTransferLookup(state.result);
+
+    const cardsHtml = allRoutesData.map(group => {
       const active = selectedShipper === group.shipper_id;
+      const gmapsUrl = group.google_maps_url || buildFallbackGoogleMapsUrl(group.stops, depotInfo);
+
       const stopsHtml = active
         ? `<div class="sp-map-stops">
-            ${group.stops.map(st => `
-              <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
-                <div class="sp-stop-top">
-                  <span style="font-weight:600;">#${st.step} ${escapeHtml(st.id)}</span>
-                  <span class="mono muted">${escapeHtml(st.time)}</span>
+            ${group.stops.map(st => {
+              const movedInfo = kempeTransferMap.get(st.id);
+              const targetSid = movedInfo ? (movedInfo.to || group.shipper_id) : null;
+              const kempeTag = movedInfo
+                ? `<span class="kempe-move-tag" title="Điều chuyển bằng Kempe Chain Swap">Kempe · S${movedInfo.from} → S${targetSid}</span>`
+                : "";
+              return `
+                <div class="sp-map-stop" data-stop-id="${escapeHtml(st.id)}">
+                  <div class="sp-stop-top">
+                    <span style="font-weight:600;">#${st.step} ${escapeHtml(st.id)}${kempeTag}</span>
+                    <span class="mono muted">${escapeHtml(st.time)}</span>
+                  </div>
+                  <div class="sp-stop-addr">${escapeHtml(st.address)}</div>
+                  <div class="sp-stop-leg muted">↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>
                 </div>
-                <div class="sp-stop-addr">${escapeHtml(st.address)}</div>
-                <div class="sp-stop-leg muted">↓ ${st.leg_km} km (~${st.travel_min}p · ${escapeHtml(st.leg_source)})</div>
-              </div>
-            `).join("")}
-            <a href="${escapeHtml(group.google_maps_url)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
+              `;
+            }).join("")}
+            <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener" class="sp-gmaps-cta">
               Mở chỉ đường Shipper ${group.shipper_id} trên Google Maps ↗
             </a>
           </div>`
@@ -555,6 +808,8 @@ export function createMapView(state, onSelectCoord) {
         </div>
       `;
     }).join("");
+
+    shipperList.innerHTML = summaryHtml + cardsHtml;
 
     shipperList.querySelectorAll(".sp-map-card").forEach(card => {
       card.addEventListener("click", ev => {

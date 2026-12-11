@@ -300,3 +300,49 @@ def build_google_maps_dir_url(
         middle = items[:-1][:9]  # Google Maps URL hỗ trợ tối đa 9 điểm dừng trung gian
         params["waypoints"] = "|".join(f"{o.lat:.6f},{o.lon:.6f}" for o in middle)
     return f"https://www.google.com/maps/dir/?{urlencode(params)}"
+
+
+def compute_depot_distances_km(
+    orders: Iterable[Order],
+    depot: dict | tuple[float, float] = DEPOT_HCMUE,
+) -> list[float]:
+    """
+    Tính trước khoảng cách đường bộ ước tính (km) từ ĐH Sư phạm TP.HCM đến từng đơn hàng.
+    Thuần toán học (Haversine * ROAD_DETOUR_FACTOR), 0 HTTP call để giữ tốc độ < 30 ms.
+    """
+    if isinstance(depot, (tuple, list)):
+        depot_lat, depot_lon = float(depot[0]), float(depot[1])
+    else:
+        depot_lat, depot_lon = float(depot["lat"]), float(depot["lon"])
+
+    return [
+        haversine_km(depot_lat, depot_lon, float(order.lat), float(order.lon))
+        * ROAD_DETOUR_FACTOR
+        for order in orders
+    ]
+
+
+def compute_shipper_route_km(
+    node_indices: Iterable[int],
+    orders: list[Order],
+    dist_matrix_km: list[list[float]],
+    depot_dists_km: list[float],
+) -> float:
+    """
+    Tính nhanh tổng quãng đường (km) của 1 Shipper theo thứ tự `start_min` tăng dần:
+    ĐH Sư phạm TP.HCM -> đơn đầu tiên -> các đơn kế tiếp dựa trên `dist_matrix_km`.
+    """
+    ordered = sorted(
+        node_indices,
+        key=lambda idx: (float(orders[idx].start_min), int(idx)),
+    )
+    if not ordered:
+        return 0.0
+
+    total_km = float(depot_dists_km[ordered[0]])
+    for i in range(len(ordered) - 1):
+        u = ordered[i]
+        v = ordered[i + 1]
+        total_km += float(dist_matrix_km[u][v])
+
+    return total_km
